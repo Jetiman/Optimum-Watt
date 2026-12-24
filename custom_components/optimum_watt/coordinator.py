@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -21,6 +22,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.loader import async_get_integration
+from homeassistant.helpers import entity_registry as er, restore_state
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -44,11 +46,13 @@ from .const import (
     DEFAULT_SENSOR_TIMEOUT_S,
     DEFAULT_THRESHOLD_BASIS,
     DOMAIN,
+    FRESH_READING_MAX_WAIT_S,
     MODE_AUTO,
     MODE_DISABLED,
     MODE_OFF,
     MODE_ON,
     RESET_GRACE_S,
+    RUNTIME_SAVE_INTERVAL_S,
     STORAGE_VERSION,
     THRESHOLD_BASIS_PRODUCTION,
     THRESHOLD_BASIS_SURPLUS_PRE_STORAGE,
@@ -56,6 +60,17 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _parse_number(state: State | None) -> float | None:
+    """The state's value as a finite number, or None if it has none."""
+    if state is None:
+        return None
+    try:
+        value = float(state.state)
+    except (ValueError, TypeError):
+        return None
+    return value if math.isfinite(value) else None
 
 
 def _storage_key(entry_id: str) -> str:
@@ -188,7 +203,11 @@ class Device:
     schedule_active: bool = False
     surplus_since: datetime | None = None
     deficit_since: datetime | None = None
+    # Start of the stretch of runtime not yet in runtime_today_s. Moves to
+    # midnight's tick on a day change, unlike activated_at.
     last_on_at: datetime | None = None
+    # When the device was switched on, for min_on_duration_s.
+    activated_at: datetime | None = None
     catchup_active: bool = False  # forced on right now to meet min_runtime_s
     # Last switch.turn_on/off service call for this device failed (switch
     # entity unavailable or missing). Purely informational for the card.
@@ -353,6 +372,8 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         self.devices: list[Device] = []
         self._last_cascade_on_at: datetime | None = None
         self._last_cascade_off_at: datetime | None = None
+        self._last_turn_on_at: datetime | None = None
+        self._last_save_at: datetime | None = None
 
         # Instance-level safety setting: shut every switch down (staggered)
         # if any configured power sensor stops reporting a fresh value. 0 = off.
@@ -391,6 +412,12 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         self.cascade_stagger_s = settings.get("cascade_stagger_s", DEFAULT_CASCADE_STAGGER_S)
         stored_mode = settings.get("cascade_mode", DEFAULT_CASCADE_MODE)
         self.cascade_mode = stored_mode if stored_mode in CASCADE_MODES else DEFAULT_CASCADE_MODE
+
+        stored_auto = settings.get("auto_mode")
+        self.auto_mode = (
+            stored_auto if isinstance(stored_auto, bool) else self._restored_auto_mode()
+        )
+        self._last_save_at = dt_util.utcnow()
 
         # Start the staleness clock at startup, even if the sensor's first
         # reading turns out invalid - a sensor that's broken from the start
@@ -446,6 +473,17 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
                 self.hass, [self.storage_soc_entity], _storage_soc_changed
             )
 
+    def _restored_auto_mode(self) -> bool:
+        """Automatic mode as last shown by the switch entity.
+
+        Up to v0.4.9 it was only kept there, not in our own storage.
+        """
+        entity_id = er.async_get(self.hass).async_get_entity_id(
+            "switch", DOMAIN, f"{self.entry.entry_id}_auto_mode"
+        )
+        stored = restore_state.async_get(self.hass).last_states.get(entity_id or "")
+        return stored is None or stored.state.state != "off"
+
     @callback
     def async_unload(self) -> None:
         if self._remove_power_listener:
@@ -468,12 +506,8 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
 
     @callback
     def _update_power_from_state(self, state: State | None) -> None:
-        if state is None or state.state in ("unknown", "unavailable", ""):
-            self.current_power_w = None
-            return
-        try:
-            value = float(state.state)
-        except (ValueError, TypeError):
+        value = _parse_number(state)
+        if value is None:
             self.current_power_w = None
             return
         self.current_power_w = -value if self.invert else value
@@ -481,25 +515,18 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
 
     @callback
     def _update_production_from_state(self, state: State | None) -> None:
-        if state is None or state.state in ("unknown", "unavailable", ""):
+        value = _parse_number(state)
+        if value is None:
             self.production_w = None
             return
-        try:
-            self.production_w = float(state.state)
-        except (ValueError, TypeError):
-            self.production_w = None
-            return
+        self.production_w = value
         self._production_last_seen = dt_util.utcnow()
 
     @callback
     def _update_storage_from_state(self, state: State | None) -> None:
         """Normalize so positive = charging, negative = discharging."""
-        if state is None or state.state in ("unknown", "unavailable", ""):
-            self.storage_w = None
-            return
-        try:
-            value = float(state.state)
-        except (ValueError, TypeError):
+        value = _parse_number(state)
+        if value is None:
             self.storage_w = None
             return
         self.storage_w = -value if self.storage_invert else value
@@ -507,14 +534,11 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
 
     @callback
     def _update_storage_soc_from_state(self, state: State | None) -> None:
-        if state is None or state.state in ("unknown", "unavailable", ""):
+        value = _parse_number(state)
+        if value is None:
             self.storage_soc = None
             return
-        try:
-            self.storage_soc = float(state.state)
-        except (ValueError, TypeError):
-            self.storage_soc = None
-            return
+        self.storage_soc = value
         self._storage_soc_last_seen = dt_util.utcnow()
 
     @property
@@ -546,8 +570,22 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
     @property
     def pre_storage_grid_blocked(self) -> bool:
         """Whether the 'surplus before storage' basis is currently paused
-        because the battery is charging from the grid."""
-        return self.max_grid_charge_w > 0 and self.grid_charge_w > self.max_grid_charge_w
+        because the battery is charging from the grid.
+
+        Import caused by our own running devices doesn't count: they are
+        meant to outrank the battery, so one that pushes the house into
+        import next to a battery charging at a fixed rate must not switch
+        itself off again.
+        """
+        if self.max_grid_charge_w <= 0:
+            return False
+        if self.current_power_w is None or self.storage_w is None:
+            return False
+        own_load = sum(
+            d.power_w for d in self.devices if d.active and d.mode_effective != MODE_DISABLED
+        )
+        importing = max(-self.current_power_w - own_load, 0.0)
+        return min(max(self.storage_w, 0.0), importing) > self.max_grid_charge_w
 
     def _basis_value(self, basis: str) -> float | None:
         if basis == THRESHOLD_BASIS_PRODUCTION:
@@ -566,29 +604,27 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
     async def _async_update_data(self) -> None:
         await self._evaluate()
 
-    async def request_reeval(self) -> None:
-        """Schedule a cascade re-evaluation without blocking the caller on it.
-
-        Evaluation can call out to real switch entities (network round trips
-        to physical devices), which must never make a button in the UI feel
-        like it hung. Callers that change device/auto-mode state should push
-        a state update immediately (see `_notify_and_reeval`) and let this
-        run after.
-        """
-        self.hass.async_create_task(self.async_request_refresh())
-
     def _notify_and_reeval(self) -> None:
-        """Push current state to listeners now, then re-evaluate in the background."""
+        """Push current state to listeners now, then re-evaluate in the background.
+
+        Evaluation can call out to real switch entities, which must never
+        make a button in the UI feel like it hung.
+        """
         self.async_update_listeners()
         self.hass.async_create_task(self.async_request_refresh())
 
     # -- Device CRUD -----------------------------------------------------
 
     async def _async_save_state(self) -> None:
+        self._last_save_at = dt_util.utcnow()
         await self._store.async_save(
             {
-                "devices": [d.to_storage() for d in self.devices],
+                "devices": [
+                    {**d.to_storage(), "runtime_today_s": self._effective_runtime_today_s(d)}
+                    for d in self.devices
+                ],
                 "settings": {
+                    "auto_mode": self.auto_mode,
                     "sensor_timeout_s": self.sensor_timeout_s,
                     "max_grid_charge_w": self.max_grid_charge_w,
                     "cascade_stagger_s": self.cascade_stagger_s,
@@ -596,6 +632,10 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
                 },
             }
         )
+
+    async def async_save_runtime(self) -> None:
+        """Persist the runtime counters, e.g. right before a restart or reload."""
+        await self._async_save_state()
 
     def _get_device(self, device_id: str) -> Device:
         for device in self.devices:
@@ -690,8 +730,9 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         await self._async_save_state()
         self._notify_and_reeval()
 
-    def set_auto_mode(self, enabled: bool) -> None:
+    async def async_set_auto_mode(self, enabled: bool) -> None:
         self.auto_mode = enabled
+        await self._async_save_state()
         self._notify_and_reeval()
 
     async def async_set_settings(
@@ -717,28 +758,29 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
 
     # -- Cascade evaluation ------------------------------------------------
 
-    def _entity_is_fresh(self, entity_id: str, last_seen: datetime | None, now: datetime) -> bool:
-        """Whether one entity counts as reporting fresh data right now.
+    def _refresh_last_seen(self, now: datetime) -> None:
+        """Advance the "last good value" timestamps from the current states.
 
-        A sensor's value can legitimately sit unchanged for a long time
-        (e.g. PV production is exactly 0 W all night) - Home Assistant then
-        never fires a new state_changed event for it (identical value+
-        attributes are suppressed), so relying only on "time since last
-        event" would flag it stale even though it's perfectly alive and
-        still being polled. Checking its current state directly sidesteps
-        that: as long as it currently holds a valid, parseable value, it's
-        fresh, full stop. Only once it actually goes unavailable/unknown
-        does the timeout-based "how long since we last saw a good value"
-        grace period (tracked via `last_seen`) kick in.
+        PV production, battery power and SoC can legitimately sit at the
+        same value for hours (0 W all night, 100 %), and some integrations
+        don't write anything to Home Assistant while a value is unchanged.
+        For those a valid current state therefore counts as alive.
+
+        Grid power practically never stands still, so there the time the
+        value was last *reported* counts (unchanged reports included).
+        That also catches a sensor frozen on an old, still valid value.
         """
-        state = self.hass.states.get(entity_id)
-        if state is not None and state.state not in ("unknown", "unavailable", ""):
-            try:
-                float(state.state)
-                return True
-            except (ValueError, TypeError):
-                pass
-        return last_seen is not None and (now - last_seen).total_seconds() < self.sensor_timeout_s
+        grid = self.hass.states.get(self.grid_power_entity)
+        if _parse_number(grid) is not None and (
+            self._power_last_seen is None or grid.last_reported > self._power_last_seen
+        ):
+            self._power_last_seen = grid.last_reported
+        if self.pv_production_entity and self.production_w is not None:
+            self._production_last_seen = now
+        if self.storage_power_entity and self.storage_w is not None:
+            self._storage_last_seen = now
+        if self.storage_soc_entity and self.storage_soc is not None:
+            self._storage_soc_last_seen = now
 
     def _is_sensor_stale(self, now: datetime) -> bool:
         """Whether any configured power sensor has gone stale.
@@ -750,24 +792,54 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         """
         if self.sensor_timeout_s <= 0:
             return False
-        checks = [(self.grid_power_entity, self._power_last_seen)]
+        self._refresh_last_seen(now)
+        last_seen = [self._power_last_seen]
         if self.pv_production_entity:
-            checks.append((self.pv_production_entity, self._production_last_seen))
+            last_seen.append(self._production_last_seen)
         if self.storage_power_entity:
-            checks.append((self.storage_power_entity, self._storage_last_seen))
+            last_seen.append(self._storage_last_seen)
         if self.storage_soc_entity:
-            checks.append((self.storage_soc_entity, self._storage_soc_last_seen))
-        return not all(self._entity_is_fresh(entity_id, last_seen, now) for entity_id, last_seen in checks)
+            last_seen.append(self._storage_soc_last_seen)
+        return any(
+            seen is None or (now - seen).total_seconds() >= self.sensor_timeout_s
+            for seen in last_seen
+        )
+
+    def _reading_covers_last_switch_on(self, basis: str, now: datetime) -> bool:
+        """Whether the readings behind `basis` are newer than the last switch-on.
+
+        Until then they still show the surplus the last device has already
+        claimed, and the next one would be switched on against it too. Raw
+        production doesn't depend on our own load. After
+        FRESH_READING_MAX_WAIT_S we go ahead anyway: some sensors write
+        nothing while their value is unchanged.
+        """
+        if basis == THRESHOLD_BASIS_PRODUCTION or self._last_turn_on_at is None:
+            return True
+        if (now - self._last_turn_on_at).total_seconds() >= FRESH_READING_MAX_WAIT_S:
+            return True
+        entity_ids = [self.grid_power_entity]
+        if basis == THRESHOLD_BASIS_SURPLUS_PRE_STORAGE and self.storage_power_entity:
+            entity_ids.append(self.storage_power_entity)
+        return all(
+            (state := self.hass.states.get(entity_id)) is not None
+            and state.last_reported > self._last_turn_on_at
+            for entity_id in entity_ids
+        )
 
     async def _run_stale_sensor_shutdown(self, now: datetime) -> None:
-        """Safety fallback for a stuck/dead grid power sensor.
+        """Safety fallback for a stuck/dead power sensor.
 
         We can no longer trust it to drive the cascade, so every switch
         (except ones set to "Regelung aus") gets shut down regardless of
         mode, one every cascade_stagger_s so they don't all drop at once.
+        An unreachable switch is passed over (and retried once it's back)
+        so it can't keep the others running.
         """
         candidates = [
-            d for d in reversed(self.devices) if d.mode_effective != MODE_DISABLED and d.active
+            d
+            for d in reversed(self.devices)
+            if d.mode_effective != MODE_DISABLED and d.active and not d.switch_unreachable
         ]
         if not candidates:
             return
@@ -781,8 +853,8 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
             self.sensor_timeout_s,
             candidates[0].entity_id,
         )
-        await self._turn_off(candidates[0])
-        self._last_cascade_off_at = now
+        if await self._turn_off(candidates[0]):
+            self._last_cascade_off_at = now
 
     async def _evaluate(self) -> None:
         now = dt_util.utcnow()
@@ -793,8 +865,21 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
 
         for device in self.devices:
             device.resolve_mode(now_local)
+            self._roll_over_runtime(device, now_local)
+            if device.mode_effective != MODE_AUTO:
+                # A timer kept from before e.g. a schedule window would fire
+                # the moment the device returns to auto.
+                self._clear_timers(device)
+
+        if (
+            self._last_save_at is None
+            or (now - self._last_save_at).total_seconds() >= RUNTIME_SAVE_INTERVAL_S
+        ) and any(d.active for d in self.devices):
+            await self._async_save_state()
 
         if self._is_sensor_stale(now):
+            for device in self.devices:
+                self._clear_timers(device)
             await self._run_stale_sensor_shutdown(now)
             return
 
@@ -802,10 +887,12 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
             await self._sync_manual_mode(device)
 
         if not self.auto_mode:
+            for device in self.devices:
+                self._clear_timers(device)
+                device.catchup_active = False
             return
 
         for device in self.devices:
-            self._roll_over_runtime(device, now_local)
             await self._evaluate_min_runtime(device, now_local)
 
         # Turn ON: every inactive device in auto mode that currently fits
@@ -832,21 +919,23 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         # background and fired instantly (stuck "0s") once it qualified
         # again. A running timer survives a brief dip below threshold via
         # _debounced_still_qualifies (see there) so a single noisy reading
-        # can't wipe out an almost-complete wait.
+        # can't wipe out an almost-complete wait. A missing reading or an
+        # unreachable switch counts as "not met" the same way, so neither
+        # can hold up the devices behind it or leave an old timer running.
         sequential_on = self.cascade_mode != CASCADE_MODE_PARALLEL
         reserved_w = 0.0
         for d in self.devices:
             if d.mode_effective != MODE_AUTO or d.active:
                 continue
             basis_value = self._basis_value(d.threshold_basis)
-            if basis_value is None:
-                continue
-            available = (
-                basis_value
-                if not sequential_on or d.threshold_basis == THRESHOLD_BASIS_PRODUCTION
-                else basis_value - reserved_w
-            )
-            met = available >= d.on_threshold_w
+            met = False
+            if basis_value is not None and not d.switch_unreachable:
+                available = (
+                    basis_value
+                    if not sequential_on or d.threshold_basis == THRESHOLD_BASIS_PRODUCTION
+                    else basis_value - reserved_w
+                )
+                met = available >= d.on_threshold_w
             if met and d.min_soc_percent > 0:
                 # Extra gate: normally won't switch on until the battery
                 # itself is charged enough - but only actually applies while
@@ -871,16 +960,16 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
             if not qualifies:
                 d.surplus_since = None
                 continue
-            if sequential_on:
+            if sequential_on and not d.switch_unreachable:
                 reserved_w += d.power_w
             if d.surplus_since is None:
                 d.surplus_since = now
             elif met and now - d.surplus_since >= timedelta(seconds=d.on_delay_s) and (
                 self._last_cascade_on_at is None
                 or (now - self._last_cascade_on_at).total_seconds() >= self.cascade_stagger_s
-            ):
-                await self._turn_on(d, now)
-                self._last_cascade_on_at = now
+            ) and self._reading_covers_last_switch_on(d.threshold_basis, now):
+                if await self._turn_on(d, now):
+                    self._last_cascade_on_at = now
 
         # Turn OFF: every active device in auto mode mirrors the ON cascade
         # above - whether its own threshold basis still covers it if it
@@ -915,19 +1004,19 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
                 d.deficit_met = False
                 continue
             basis_value = self._basis_value(d.threshold_basis)
-            if basis_value is None:
-                continue
             # A running device's own draw is already subtracted from the
             # shared pool (grid feed-in etc.), so add it back: the question
             # is whether the device would still be covered if it were off.
             # Without it, a running device turned off whenever the reading
             # stayed below its own threshold, and came back on right after.
-            available = (
-                basis_value
-                if d.threshold_basis == THRESHOLD_BASIS_PRODUCTION
-                else basis_value + (freed_w if sequential_off else 0) + d.power_w
-            )
-            met = available < d.off_threshold_w
+            met = False
+            if basis_value is not None:
+                available = (
+                    basis_value
+                    if d.threshold_basis == THRESHOLD_BASIS_PRODUCTION
+                    else basis_value + (freed_w if sequential_off else 0) + d.power_w
+                )
+                met = available < d.off_threshold_w
             d.deficit_met = met
             qualifies, d.recovered_since = self._debounced_still_qualifies(
                 now, met, d.deficit_since, d.recovered_since
@@ -935,16 +1024,20 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
             if not qualifies:
                 d.deficit_since = None
                 continue
-            if sequential_off:
+            if sequential_off and not d.switch_unreachable:
                 freed_w += d.power_w
             if d.deficit_since is None:
                 d.deficit_since = now
-            elif met and now - d.deficit_since >= timedelta(seconds=d.off_delay_s) and (
+            elif (
+                met
+                and not d.switch_unreachable
+                and now - d.deficit_since >= timedelta(seconds=d.off_delay_s)
+            ) and (
                 self._last_cascade_off_at is None
                 or (now - self._last_cascade_off_at).total_seconds() >= self.cascade_stagger_s
             ):
-                await self._turn_off(d)
-                self._last_cascade_off_at = now
+                if await self._turn_off(d):
+                    self._last_cascade_off_at = now
 
     def _sync_active_from_states(self) -> None:
         """Reconcile our tracked state with the real switch (restart, manual toggle)."""
@@ -972,12 +1065,14 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
             if device.active and device.last_on_at is None:
                 # Restored from a restart, or turned on outside our own _turn_on.
                 device.last_on_at = now
+                device.activated_at = now
             if was_active and not device.active:
                 # Turned off externally (physical button, another automation) -
                 # still credit the runtime it accumulated before we noticed.
                 if device.last_on_at is not None:
                     device.runtime_today_s += max((now - device.last_on_at).total_seconds(), 0)
                 device.last_on_at = None
+                device.activated_at = None
                 device.catchup_active = False
 
     async def _sync_manual_mode(self, device: Device) -> None:
@@ -1007,9 +1102,9 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
     @staticmethod
     def _min_on_duration_satisfied(device: Device, now: datetime) -> bool:
         """Whether the device has been on long enough to be allowed off again."""
-        if device.min_on_duration_s <= 0 or device.last_on_at is None:
+        if device.min_on_duration_s <= 0 or device.activated_at is None:
             return True
-        return (now - device.last_on_at).total_seconds() >= device.min_on_duration_s
+        return (now - device.activated_at).total_seconds() >= device.min_on_duration_s
 
     @staticmethod
     def _debounced_still_qualifies(
@@ -1122,15 +1217,16 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
             return False
         return True
 
-    async def _turn_on(self, device: Device, now: datetime) -> None:
+    async def _turn_on(self, device: Device, now: datetime) -> bool:
+        """Switch a device on. Returns whether the command could be sent."""
         if not await self._call_switch(device, "turn_on"):
-            return
+            return False
         device.active = True
-        device.surplus_since = None
-        device.deficit_since = None
-        device.insufficient_since = None
-        device.recovered_since = None
+        self._clear_timers(device)
         device.last_on_at = now
+        device.activated_at = now
+        self._last_turn_on_at = now
+        return True
 
     @staticmethod
     def _clear_timers(device: Device) -> None:
@@ -1142,19 +1238,19 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         device.surplus_met = False
         device.deficit_met = False
 
-    async def _turn_off(self, device: Device) -> None:
+    async def _turn_off(self, device: Device) -> bool:
+        """Switch a device off. Returns whether the command could be sent."""
         if not await self._call_switch(device, "turn_off"):
-            return
+            return False
         now = dt_util.utcnow()
         if device.last_on_at is not None:
             device.runtime_today_s += max((now - device.last_on_at).total_seconds(), 0)
         device.active = False
         device.last_on_at = None
-        device.surplus_since = None
-        device.deficit_since = None
-        device.insufficient_since = None
-        device.recovered_since = None
+        device.activated_at = None
+        self._clear_timers(device)
         device.catchup_active = False
+        return True
 
     def device_seconds_remaining(self, device: Device) -> int | None:
         """Seconds left until this device's pending on/off action fires.

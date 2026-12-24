@@ -82,6 +82,68 @@ function escapeHtml(str) {
   }[c]));
 }
 
+// Live state subscription shared by both cards. A failed attempt (e.g. the
+// integration is still starting) is retried on a later hass update, at most
+// every few seconds. `_subGen` identifies the current attempt, so one that
+// completes after the card was removed again cancels itself.
+//
+// The integration pushes at least every 10 s. If nothing arrives for much
+// longer, the subscription is dead (e.g. Home Assistant restarted and the
+// automatic re-subscribe came before the integration was ready) - renew it.
+const SUBSCRIBE_RETRY_MS = 5000;
+const SUBSCRIPTION_SILENT_MS = 45000;
+
+async function subscribeCard(card, onNoEntry) {
+  if (!card._hass || Date.now() < (card._retryAt || 0)) return;
+  if (card._subscribed) {
+    if (Date.now() - card._lastStateAt < SUBSCRIPTION_SILENT_MS) return;
+    unsubscribeCard(card);
+  }
+  card._subscribed = true;
+  card._lastStateAt = Date.now();
+  const gen = (card._subGen = (card._subGen || 0) + 1);
+  const outdated = () => card._subGen !== gen;
+  try {
+    if (!card._entryId) {
+      let entryId = card._config.entry_id;
+      if (!entryId) {
+        const entries = await card._hass.callWS({ type: "config_entries/get" });
+        entryId = entries.find((e) => e.domain === "optimum_watt")?.entry_id;
+      }
+      if (outdated()) return;
+      card._entryId = entryId;
+    }
+    if (!card._entryId) throw new Error("no entry");
+    const unsubscribe = await card._hass.connection.subscribeMessage(
+      (state) => {
+        if (outdated()) return;
+        card._lastStateAt = Date.now();
+        card._latestState = state;
+        card._render();
+      },
+      { type: "optimum_watt/subscribe", entry_id: card._entryId }
+    );
+    if (outdated()) unsubscribe();
+    else card._unsubscribe = unsubscribe;
+  } catch (err) {
+    if (outdated()) return;
+    card._subscribed = false;
+    card._retryAt = Date.now() + SUBSCRIBE_RETRY_MS;
+    if (!card._entryId) onNoEntry();
+  }
+}
+
+function unsubscribeCard(card) {
+  card._subGen = (card._subGen || 0) + 1;
+  card._subscribed = false;
+  card._retryAt = 0;
+  if (card._unsubscribe) {
+    // Rejects if the connection or the subscription is already gone.
+    Promise.resolve(card._unsubscribe()).catch(() => {});
+    card._unsubscribe = null;
+  }
+}
+
 class OptimumWattCard extends HTMLElement {
   setConfig(config) {
     this._config = config || {};
@@ -94,9 +156,8 @@ class OptimumWattCard extends HTMLElement {
       this._buildStaticShell();
       this._built = true;
     }
-    if (!this._subscribed) {
-      this._subscribe();
-    } else if (this._root) {
+    this._subscribe();
+    if (this._root) {
       this._root.querySelectorAll("ha-entity-picker").forEach((p) => {
         p.hass = hass;
       });
@@ -113,11 +174,7 @@ class OptimumWattCard extends HTMLElement {
   }
 
   disconnectedCallback() {
-    if (this._unsubscribe) {
-      this._unsubscribe();
-      this._unsubscribe = null;
-    }
-    this._subscribed = false;
+    unsubscribeCard(this);
   }
 
   _formOpen() {
@@ -128,36 +185,8 @@ class OptimumWattCard extends HTMLElement {
     );
   }
 
-  async _ensureEntryId() {
-    if (this._entryId) return;
-    if (this._config.entry_id) {
-      this._entryId = this._config.entry_id;
-      return;
-    }
-    try {
-      const entries = await this._hass.callWS({ type: "config_entries/get" });
-      const match = entries.find((e) => e.domain === "optimum_watt");
-      if (match) this._entryId = match.entry_id;
-    } catch (err) {
-      // ignore, handled by the "not configured" empty state below
-    }
-  }
-
-  async _subscribe() {
-    if (!this._hass || this._subscribed) return;
-    await this._ensureEntryId();
-    if (!this._entryId) {
-      this._renderError("Keine Optimum-Watt-Instanz gefunden.");
-      return;
-    }
-    this._subscribed = true;
-    this._unsubscribe = await this._hass.connection.subscribeMessage(
-      (state) => {
-        this._latestState = state;
-        this._render();
-      },
-      { type: "optimum_watt/subscribe", entry_id: this._entryId }
-    );
+  _subscribe() {
+    subscribeCard(this, () => this._renderError("Keine Optimum-Watt-Instanz gefunden."));
   }
 
   async _callWS(payload) {
@@ -295,7 +324,7 @@ class OptimumWattCard extends HTMLElement {
       name: d.name.trim(),
       entity_id: d.entity_id.trim(),
       power_w: Number(d.power_w),
-      hysteresis_w: d.hysteresis_w === "" ? undefined : Number(d.hysteresis_w),
+      hysteresis_w: d.hysteresis_w === "" ? 0 : Number(d.hysteresis_w),
       threshold_basis: d.threshold_basis || "surplus",
       min_soc_percent:
         d.min_soc_percent !== "" && Number(d.min_soc_percent) > 0
@@ -322,7 +351,7 @@ class OptimumWattCard extends HTMLElement {
     };
   }
 
-  _saveForm() {
+  async _saveForm() {
     const d = this._draft;
     const hasMinutes = d.min_runtime_minutes !== "" && Number(d.min_runtime_minutes) > 0;
     const hasDeadline = !!d.min_runtime_deadline;
@@ -330,16 +359,33 @@ class OptimumWattCard extends HTMLElement {
       window.alert("Für die Mindestlaufzeit bitte sowohl Minuten als auch Uhrzeit angeben (oder beide leer lassen).");
       return;
     }
-    const payload = this._draftPayload();
-    if (!payload.name || !payload.entity_id || !Number.isFinite(payload.power_w)) {
-      window.alert("Bitte Name, Schalter und Leistungsbedarf ausfüllen.");
+    // Number("") is 0, so an emptied field has to be caught explicitly.
+    const delays = [d.on_delay_min, d.off_delay_min];
+    if (delays.some((v) => v === "" || !(Number(v) >= 0))) {
+      window.alert("Bitte Ein- und Ausschaltverzögerung angeben (0 = sofort).");
       return;
     }
-    if (this._addingNew) {
-      this._callWS({ type: "optimum_watt/add_device", ...payload });
-    } else {
-      this._callWS({ type: "optimum_watt/update_device", device_id: this._editingId, ...payload });
+    const payload = this._draftPayload();
+    if (!payload.name || !payload.entity_id || !(payload.power_w > 0)) {
+      window.alert("Bitte Name, Schalter und Leistungsbedarf (größer als 0 W) ausfüllen.");
+      return;
     }
+    const saveBtn = this._els.devices.querySelector("#em-f-save");
+    saveBtn.disabled = true;
+    try {
+      await this._callWS(
+        this._addingNew
+          ? { type: "optimum_watt/add_device", ...payload }
+          : { type: "optimum_watt/update_device", device_id: this._editingId, ...payload }
+      );
+    } catch (err) {
+      // Keep the form open so nothing typed is lost.
+      saveBtn.disabled = false;
+      window.alert(`Speichern fehlgeschlagen: ${err?.message || "unbekannter Fehler"}`);
+      return;
+    }
+    // Cancelled (or another form opened) while the request was under way.
+    if (this._draft !== d) return;
     this._cancelForm();
   }
 
@@ -684,7 +730,7 @@ class OptimumWattCard extends HTMLElement {
     const evalStalled = state.evaluate_age_s !== null && state.evaluate_age_s !== undefined && state.evaluate_age_s > 45;
     this._els.alert.hidden = !state.sensor_stale && !evalStalled;
     this._els.alertText.textContent = state.sensor_stale
-      ? `Kein neuer Wert vom Einspeise-Sensor seit über ${fmtMinutes(state.sensor_timeout_s)} min – ` +
+      ? `Kein neuer Wert von einem Leistungs-Sensor seit über ${fmtMinutes(state.sensor_timeout_s)} min – ` +
         "aktive Geräte werden sicherheitshalber nacheinander abgeschaltet."
       : evalStalled
       ? `Die Regelung reagiert seit ${Math.round(state.evaluate_age_s)} s nicht mehr. ` +
@@ -706,9 +752,9 @@ class OptimumWattCard extends HTMLElement {
         : "";
     }
     this._els.settingsTimeoutHint.textContent =
-      `Kommt vom Einspeise-Sensor so lange kein neuer Wert, werden alle aktiven ` +
+      `Meldet der Einspeise-Sensor so lange nichts (oder fällt ein anderer Sensor aus), werden alle aktiven ` +
       `Schalter (außer „Regelung aus") sicherheitshalber nacheinander im ` +
-      `${staggerS}-Sekunden-Takt abgeschaltet.`;
+      `${staggerS}-Sekunden-Takt abgeschaltet. Deutlich länger wählen als den Abstand, in dem der Sensor meldet.`;
     if (document.activeElement !== this._els.settingsGridCharge) {
       this._els.settingsGridCharge.value = state.max_grid_charge_w
         ? String(state.max_grid_charge_w)
@@ -1302,7 +1348,7 @@ class OptimumWattControlCard extends HTMLElement {
       this._titleEl.textContent = this._config.title ?? "Optimum Watt";
       this._built = true;
     }
-    if (!this._subscribed) this._subscribe();
+    this._subscribe();
   }
 
   connectedCallback() {
@@ -1310,43 +1356,13 @@ class OptimumWattControlCard extends HTMLElement {
   }
 
   disconnectedCallback() {
-    if (this._unsubscribe) {
-      this._unsubscribe();
-      this._unsubscribe = null;
-    }
-    this._subscribed = false;
+    unsubscribeCard(this);
   }
 
-  async _subscribe() {
-    if (!this._hass || this._subscribed) return;
-    this._subscribed = true;
-    if (!this._entryId) {
-      this._entryId = this._config.entry_id;
-      if (!this._entryId) {
-        try {
-          const entries = await this._hass.callWS({ type: "config_entries/get" });
-          this._entryId = entries.find((e) => e.domain === "optimum_watt")?.entry_id;
-        } catch (err) {
-          // handled below
-        }
-      }
-    }
-    if (!this._entryId) {
-      this._subscribed = false;
+  _subscribe() {
+    subscribeCard(this, () => {
       this._list.innerHTML = '<div class="ow-empty">Keine Optimum-Watt-Instanz gefunden.</div>';
-      return;
-    }
-    try {
-      this._unsubscribe = await this._hass.connection.subscribeMessage(
-        (state) => {
-          this._latestState = state;
-          this._render();
-        },
-        { type: "optimum_watt/subscribe", entry_id: this._entryId }
-      );
-    } catch (err) {
-      this._subscribed = false;
-    }
+    });
   }
 
   _call(payload) {

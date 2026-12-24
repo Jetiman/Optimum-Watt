@@ -3,6 +3,20 @@
 Die Release-Beschreibung auf GitHub wird automatisch aus dem jeweiligen
 Abschnitt hier erzeugt (siehe `.github/workflows/release.yml`).
 
+## Nächster Build (unveröffentlicht)
+
+- Behoben: Ein nicht erreichbarer Schalter blockiert die anderen Geräte und die Sicherheitsabschaltung nicht mehr.
+- Behoben: Einschalt-Verzögerungen laufen bei ausgeschalteter Automatik, während einer Schaltzeit oder bei Sensorausfall nicht mehr im Hintergrund weiter; das Gerät schaltet danach nicht mehr sofort ein.
+- Behoben: Die Laufzeit des Tages bleibt nach einem Neustart erhalten, der Pflichtlauf startet dadurch nicht mehr doppelt.
+- Behoben: Eine ausgeschaltete Automatik gilt ab dem ersten Moment nach dem Neustart.
+- Behoben: Die Mindestlaufzeit pro Aktivierung beginnt um Mitternacht nicht mehr von vorn.
+- Behoben: Karten zeigen nach dem Neuladen der Integration oder einem Neustart wieder aktuelle Werte.
+- Behoben: Leere Felder für Leistungsbedarf und Verzögerungen werden nicht mehr als 0 gespeichert, eine geleerte Hysterese wird übernommen und Fehler beim Speichern werden angezeigt.
+- Behoben: Ein Gerät mit Basis „Überschuss vor Speicherladung“ schaltet sich nicht mehr selbst ab, wenn der Speicher mit fester Leistung lädt.
+- Geändert: Der Sensor-Timeout erkennt jetzt auch einen Einspeise-Sensor, der auf einem alten Wert eingefroren ist. Den Timeout deutlich länger wählen als den Meldeabstand des Sensors.
+- Geändert: Vor dem nächsten Einschalten wird auf einen neuen Messwert gewartet (höchstens 2 Minuten), damit bei langsamen Zählern nicht zwei Geräte auf denselben Überschuss einschalten.
+- Geändert: Der Service add_device bietet auch input_boolean, light und fan an und lehnt 0 W Leistungsbedarf ab.
+
 ## v0.4.9 – Überschuss in der Schnellsteuerung
 
 ### Neu

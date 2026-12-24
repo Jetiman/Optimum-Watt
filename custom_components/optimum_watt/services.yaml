@@ -18,11 +18,15 @@ add_device:
         text:
     entity_id:
       name: Schalter
-      description: Die switch-Entität, die geschaltet werden soll.
+      description: Die Entität, die geschaltet werden soll (switch, input_boolean, light oder fan).
       required: true
       selector:
         entity:
-          domain: switch
+          domain:
+            - switch
+            - input_boolean
+            - light
+            - fan
     power_w:
       name: Leistungsbedarf
       description: Leistung in Watt, die dieses Gerät benötigt bzw. als Einschaltschwelle gilt.
@@ -30,9 +34,9 @@ add_device:
       example: 500
       selector:
         number:
-          min: 0
+          min: 1
           max: 20000
-          step: 10
+          step: 1
           unit_of_measurement: W
           mode: box
     hysteresis_w:

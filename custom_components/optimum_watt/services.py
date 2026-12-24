@@ -7,7 +7,16 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
-from .const import DOMAIN, MODE_AUTO, MODE_DISABLED, MODE_OFF, MODE_ON, THRESHOLD_BASES
+from .const import (
+    DELAY_SCHEMA,
+    DOMAIN,
+    MODE_AUTO,
+    MODE_DISABLED,
+    MODE_OFF,
+    MODE_ON,
+    POWER_SCHEMA,
+    THRESHOLD_BASES,
+)
 from .coordinator import OptimumWattCoordinator
 
 SERVICE_ADD_DEVICE = "add_device"
@@ -40,10 +49,10 @@ ADD_DEVICE_SCHEMA = vol.Schema(
         vol.Required(ATTR_ENTRY_ID): cv.string,
         vol.Required(ATTR_NAME): cv.string,
         vol.Required(ATTR_ENTITY_ID): cv.entity_id,
-        vol.Required(ATTR_POWER_W): vol.Coerce(float),
+        vol.Required(ATTR_POWER_W): POWER_SCHEMA,
         vol.Optional(ATTR_HYSTERESIS_W): vol.Coerce(float),
-        vol.Optional(ATTR_ON_DELAY_S): vol.Coerce(int),
-        vol.Optional(ATTR_OFF_DELAY_S): vol.Coerce(int),
+        vol.Optional(ATTR_ON_DELAY_S): DELAY_SCHEMA,
+        vol.Optional(ATTR_OFF_DELAY_S): DELAY_SCHEMA,
         vol.Optional(ATTR_THRESHOLD_BASIS): vol.In(THRESHOLD_BASES),
         vol.Optional(ATTR_MIN_SOC_PERCENT): vol.Coerce(float),
         vol.Optional(ATTR_MIN_RUNTIME_S): vol.Coerce(int),
@@ -127,7 +136,7 @@ async def async_register_services(hass: HomeAssistant) -> None:
 
     async def handle_set_auto_mode(call: ServiceCall) -> None:
         coordinator = _coordinator(hass, call.data[ATTR_ENTRY_ID])
-        coordinator.set_auto_mode(call.data[ATTR_ENABLED])
+        await coordinator.async_set_auto_mode(call.data[ATTR_ENABLED])
 
     hass.services.async_register(
         DOMAIN, SERVICE_ADD_DEVICE, handle_add_device, schema=ADD_DEVICE_SCHEMA

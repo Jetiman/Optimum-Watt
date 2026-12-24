@@ -1,0 +1,192 @@
+"""Cascade logic: order, timers, unreachable switches, sensor problems."""
+from __future__ import annotations
+
+from datetime import timedelta
+
+import homeassistant.util.dt as dt_util
+import pytest
+
+from custom_components.optimum_watt.coordinator import OptimumWattCoordinator
+
+from .conftest import make_device
+
+BOTH_MODES = pytest.mark.parametrize("cascade_mode", ["parallel", "sequential"])
+
+
+@BOTH_MODES
+async def test_switches_in_priority_order(rig, cascade_mode):
+    rig.switches(a="off", b="off")
+    c = await rig.start([make_device("a"), make_device("b", 200)], 1000)
+    c.cascade_mode = cascade_mode
+    await rig.run(120)
+    assert rig.calls == [("a", "turn_on"), ("b", "turn_on")]
+    rig.calls.clear()
+    rig.grid(-3000)
+    await rig.run(120)
+    assert rig.calls == [("b", "turn_off"), ("a", "turn_off")]
+
+
+@BOTH_MODES
+async def test_unreachable_device_does_not_block_switch_on(rig, cascade_mode):
+    rig.switches(a="unavailable", b="off")
+    c = await rig.start([make_device("a"), make_device("b")], 800)
+    c.cascade_mode = cascade_mode
+    await rig.run(120)
+    assert rig.calls == [("b", "turn_on")]
+
+
+@BOTH_MODES
+async def test_unreachable_device_does_not_block_switch_off(rig, cascade_mode):
+    rig.switches(a="on", b="on")
+    c = await rig.start([make_device("a"), make_device("b")], 0)
+    c.cascade_mode = cascade_mode
+    await rig.run(10)
+    rig.switches(b="unavailable")
+    # Sequential mode would otherwise wait for b's 500 W to become free.
+    rig.grid(-300)
+    await rig.run(120)
+    assert rig.calls == [("a", "turn_off")]
+
+
+async def test_unreachable_device_does_not_block_safety_shutdown(rig):
+    rig.switches(a="on", b="on")
+    c = await rig.start([make_device("a"), make_device("b")], 0)
+    c.sensor_timeout_s = 60
+    await rig.run(10)
+    rig.switches(b="unavailable")
+    rig.grid("unavailable")
+    await rig.run(120)
+    assert rig.calls == [("a", "turn_off")]
+    rig.switches(b="on")
+    await rig.run(20)
+    assert rig.calls[-1] == ("b", "turn_off")
+
+
+async def test_timer_restarts_after_auto_mode_was_off(rig):
+    rig.switches(a="off")
+    c = await rig.start([make_device("a")], 1000)
+    await rig.run(30)
+    c.auto_mode = False
+    await rig.run(300)
+    assert c.device_seconds_remaining(c.devices[0]) is None
+    c.auto_mode = True
+    assert await rig.run_until_call(300) == 60
+
+
+async def test_timer_restarts_after_schedule_window(rig):
+    rig.switches(a="off")
+    start = dt_util.now()
+
+    def at(minutes: int) -> str:
+        return (start + timedelta(minutes=minutes)).strftime("%H:%M")
+
+    window = {"id": "x", "start": at(2), "end": at(30), "days": list(range(7)), "action": "off"}
+    await rig.start([make_device("a", on_delay_s=300, schedules=[window])], 1000)
+    assert await rig.run_until_call(3600) == 30 * 60 + 300
+
+
+async def test_timer_restarts_after_sensor_outage(rig):
+    rig.switches(a="off")
+    c = await rig.start([make_device("a")], 1000)
+    await rig.run(30)
+    rig.grid("unavailable")
+    c._update_power_from_state(rig.hass.states.get("sensor.grid"))
+    await rig.run(300)
+    rig.grid(1000)
+    c._update_power_from_state(rig.hass.states.get("sensor.grid"))
+    assert await rig.run_until_call(300) == 60
+
+
+async def test_timer_survives_short_sensor_blip(rig):
+    rig.switches(a="off")
+    c = await rig.start([make_device("a")], 1000)
+    await rig.run(30)
+    c._update_power_from_state(None)
+    await rig.run(10)
+    c._update_power_from_state(rig.hass.states.get("sensor.grid"))
+    assert await rig.run_until_call(300) == 20
+
+
+async def test_min_on_duration_is_not_restarted_at_midnight(rig):
+    rig.freezer.move_to(dt_util.start_of_local_day() + timedelta(hours=23, minutes=30))
+    rig.switches(a="on")
+    await rig.start([make_device("a", min_on_duration_s=3600)], -2000)
+    assert await rig.run_until_call(3 * 3600) == 3600 + 60
+
+
+async def test_runtime_survives_restart(rig):
+    rig.switches(a="on")
+    c = await rig.start([], 1000)
+    await c.async_add_device(name="a", entity_id="switch.a", power_w=500)
+    await rig.run(3600)
+    # No orderly shutdown: only the periodic save counts.
+    restarted = OptimumWattCoordinator(rig.hass, rig.entry)
+    await restarted.async_setup()
+    assert restarted.devices[0].runtime_today_s >= 3600 - 310
+
+
+async def test_frozen_grid_sensor_triggers_safety_shutdown(rig):
+    rig.switches(a="on")
+    c = await rig.start([make_device("a")], 1000)
+    c.sensor_timeout_s = 300
+    await rig.run(600)
+    assert rig.calls == []
+    rig.reporting = False
+    assert 290 <= await rig.run_until_call(600) <= 310
+
+
+async def test_unchanged_soc_does_not_trigger_safety_shutdown(rig):
+    rig.hass.states.async_set("sensor.soc", "100")
+    rig.switches(a="on")
+    c = await rig.start([make_device("a")], 1000, storage_soc_entity="sensor.soc")
+    c.sensor_timeout_s = 300
+    rig.reporting = False
+    for _ in range(120):
+        rig.grid(1000)
+        await rig.run(10)
+    assert rig.calls == []
+
+
+async def test_waits_for_new_reading_before_next_switch_on(rig):
+    rig.switches(a="off", b="off")
+    await rig.start([make_device("a"), make_device("b")], 600)
+    rig.reporting = False
+    await rig.run(120)
+    assert rig.calls == [("a", "turn_on")]
+    rig.grid(600)
+    await rig.run(20)
+    assert rig.calls == [("a", "turn_on"), ("b", "turn_on")]
+
+
+async def test_silent_sensor_does_not_block_next_switch_on_forever(rig):
+    rig.switches(a="off", b="off")
+    await rig.start([make_device("a"), make_device("b")], 5000)
+    rig.reporting = False
+    await rig.run(60 + 120 + 20)
+    assert rig.calls == [("a", "turn_on"), ("b", "turn_on")]
+
+
+async def test_own_load_is_not_mistaken_for_grid_charging(rig):
+    # 3000 W PV, battery charging at a fixed 3000 W: our 500 W are imported.
+    rig.hass.states.async_set("sensor.battery", "3000")
+    rig.switches(a="on")
+    c = await rig.start(
+        [make_device("a", threshold_basis="surplus_pre_storage")],
+        -500,
+        storage_power_entity="sensor.battery",
+    )
+    await rig.run(300)
+    assert rig.calls == []
+    assert not c.pre_storage_grid_blocked
+
+
+async def test_real_grid_charging_still_switches_off(rig):
+    rig.hass.states.async_set("sensor.battery", "3000")
+    rig.switches(a="on")
+    await rig.start(
+        [make_device("a", threshold_basis="surplus_pre_storage")],
+        -3500,
+        storage_power_entity="sensor.battery",
+    )
+    await rig.run(120)
+    assert rig.calls == [("a", "turn_off")]

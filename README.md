@@ -30,6 +30,8 @@ Nach der Einrichtung hinterlegst du nur einen Sensor, der die aktuelle
   zwei Schaltvorgängen ein frischer Messwert vom Sensor rein, und ein
   Gerät, dessen Verzögerung zwar abgelaufen ist, das sich durch die vorige
   Schaltung aber schon erledigt hat, wird nicht mehr unnötig geschaltet.
+  Meldet der Sensor seltener, wartet das nächste Einschalten auf den neuen
+  Messwert (höchstens 2 Minuten).
 - **Priorität** ergibt sich aus der Reihenfolge der Geräteliste (per
   Pfeiltasten verschiebbar): Das oberste Gerät schaltet zuerst ein und
   zuletzt wieder ab (LIFO – wie ein Wasserstand, der auf- und abfüllt).
@@ -82,15 +84,20 @@ Nach der Einrichtung hinterlegst du nur einen Sensor, der die aktuelle
   ständig kurz an- und wieder ausgeschaltet werden sollen (z. B. eine Pumpe).
 - Unten in der Karte gibt es ein ausklappbares **Einstellungen**-Feld mit
   einem **Sensor-Timeout** (Minuten, leer = aus): Kommt vom Einspeise-Sensor
-  so lange kein neuer Wert (z. B. weil er ausgefallen ist), schaltet Optimum Watt
-  sicherheitshalber alle aktiven Geräte (außer „Regelung aus") nacheinander
-  im 10-Sekunden-Takt ab – unabhängig vom Automatik-Schalter. Solange das
-  der Fall ist, zeigt die Karte oben eine rote Meldung an.
+  so lange kein neuer Wert (ausgefallen oder auf einem alten Wert
+  eingefroren), schaltet Optimum Watt sicherheitshalber alle aktiven Geräte
+  (außer „Regelung aus") nacheinander im Abstand „Zeit zwischen Schaltungen"
+  ab – unabhängig vom Automatik-Schalter. Solange das der Fall ist, zeigt die
+  Karte oben eine rote Meldung an. Bei den optionalen Sensoren (Produktion,
+  Speicher, SoC) zählt nur ein echter Ausfall, weil ihr Wert auch im
+  Normalbetrieb lange gleich bleiben kann. Wähle den Timeout deutlich länger
+  als den Abstand, in dem dein Einspeise-Sensor meldet.
 - Im selben **Einstellungen**-Feld: **Max. Netz-Ladung des Speichers**
   (W, Standard 100). Lädt der Speicher mehr als diesen Wert aus dem Netz,
   ist die entsprechende Leistung kein Überschuss – Geräte mit Basis
   „Überschuss vor Speicherladung" schalten dann ab (`0` = aus, jede
-  Speicherladung zählt als Überschuss).
+  Speicherladung zählt als Überschuss). Netzbezug, den die von Optimum Watt
+  eingeschalteten Geräte selbst verursachen, zählt dabei nicht mit.
 
 Alle Änderungen (Gerät hinzufügen/bearbeiten/löschen/verschieben) wirken
 sofort – kein Neustart, kein YAML.
@@ -213,7 +220,7 @@ entry_id: 01H...         # optional, nur bei mehreren Instanzen
 
 ## Erzeugte Entitäten
 
-Pro Instanz wird ein Gerät „Optimum Watt" mit zwei zusätzlichen
+Pro Instanz wird ein Gerät „Optimum Watt" mit drei zusätzlichen
 Entitäten für Dashboards/Automatisierungen angelegt:
 
 | Entität | Domain | Beschreibung |
@@ -235,7 +242,7 @@ Für Skripte und Automatisierungen stehen folgende Services bereit
 
 - `optimum_watt.add_device`
 - `optimum_watt.remove_device`
-- `optimum_watt.set_device_mode` (`auto` / `on` / `off`)
+- `optimum_watt.set_device_mode` (`auto` / `on` / `off` / `disabled`)
 - `optimum_watt.set_auto_mode`
 
 Die Geräte-ID (`device_id`) eines Geräts findest du in der Karte oder per
@@ -250,3 +257,10 @@ Interface angelegt werden. Die vom Shelly gemessene Gesamtleistung eignet
 sich – falls kein separater Netzzähler vorhanden ist – ebenfalls als
 „Sensor Einspeiseleistung", sofern er die Netzeinspeisung (nicht nur den
 Verbrauch der geschalteten Geräte) abbildet.
+
+## Entwicklung
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r requirements_test.txt
+.venv/bin/python -m pytest
+```

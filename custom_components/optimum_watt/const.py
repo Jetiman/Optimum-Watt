@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import voluptuous as vol
+
 DOMAIN = "optimum_watt"
 
 # Config entry data keys
@@ -57,6 +59,15 @@ DEFAULT_CASCADE_MODE = CASCADE_MODE_PARALLEL
 # almost-complete wait.
 RESET_GRACE_S = 30
 
+# After a switch-on, the next device normally waits for a reading taken since
+# then (see Coordinator._reading_covers_last_switch_on) - but at most this
+# long, because some sensors stay silent while their value is unchanged.
+FRESH_READING_MAX_WAIT_S = 120
+
+# How often the runtime counters are written to disk while a device is on.
+# They are also saved on shutdown and reload; this covers a crash.
+RUNTIME_SAVE_INTERVAL_S = 300
+
 # Default instance-level setting: 0 = disabled (opt-in). If > 0, all
 # switches get shut down (staggered by CASCADE_STAGGER_S) once the grid
 # power sensor hasn't reported a fresh value for this many seconds - a
@@ -69,6 +80,11 @@ DEFAULT_SENSOR_TIMEOUT_S = 0
 # are paused. 0 = off (treat all battery charging as available surplus,
 # the old behaviour).
 DEFAULT_MAX_GRID_CHARGE_W = 100
+
+# Input limits shared by the websocket API and the services. A power of 0 W
+# would be a threshold that is practically always met.
+POWER_SCHEMA = vol.All(vol.Coerce(float), vol.Range(min=0, min_included=False))
+DELAY_SCHEMA = vol.All(vol.Coerce(int), vol.Range(min=0))
 
 # Device mode
 MODE_AUTO = "auto"
@@ -96,6 +112,10 @@ THRESHOLD_BASES = [
     THRESHOLD_BASIS_SURPLUS_PRE_STORAGE,
 ]
 DEFAULT_THRESHOLD_BASIS = THRESHOLD_BASIS_SURPLUS
+
+# Dispatcher signal (per entry_id) sent once a (re)loaded entry is ready, so
+# open cards can follow to the new coordinator.
+SIGNAL_ENTRY_READY = f"{DOMAIN}_entry_ready_{{}}"
 
 PLATFORMS = ["sensor", "switch"]
 

@@ -5,13 +5,15 @@ import hashlib
 from pathlib import Path
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.panel_custom import async_register_panel
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 
-from .const import DOMAIN, PLATFORMS
+from .const import DOMAIN, PLATFORMS, SIGNAL_ENTRY_READY
 from .coordinator import OptimumWattCoordinator
 from .services import async_register_services
 from .ws_api import async_register_websocket_commands
@@ -45,7 +47,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
+    async def _save_on_stop(_event: Event) -> None:
+        await coordinator.async_save_runtime()
+
+    entry.async_on_unload(
+        hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _save_on_stop)
+    )
+
     await _async_register_frontend(hass)
+    async_dispatcher_send(hass, SIGNAL_ENTRY_READY.format(entry.entry_id))
 
     return True
 
@@ -95,6 +105,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if unload_ok:
         coordinator: OptimumWattCoordinator = hass.data[DOMAIN].pop(entry.entry_id)
         coordinator.async_unload()
+        await coordinator.async_save_runtime()
     return unload_ok
 
 

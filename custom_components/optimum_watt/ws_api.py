@@ -12,14 +12,18 @@ import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import (
     CASCADE_MODES,
+    DELAY_SCHEMA,
     DOMAIN,
     MODE_AUTO,
     MODE_DISABLED,
     MODE_OFF,
     MODE_ON,
+    POWER_SCHEMA,
+    SIGNAL_ENTRY_READY,
     THRESHOLD_BASES,
 )
 from .coordinator import OptimumWattCoordinator
@@ -57,10 +61,10 @@ async def ws_list_devices(hass, connection, msg):
         vol.Required("entry_id"): str,
         vol.Required("name"): str,
         vol.Required("entity_id"): str,
-        vol.Required("power_w"): vol.Coerce(float),
+        vol.Required("power_w"): POWER_SCHEMA,
         vol.Optional("hysteresis_w"): vol.Coerce(float),
-        vol.Optional("on_delay_s"): vol.Coerce(int),
-        vol.Optional("off_delay_s"): vol.Coerce(int),
+        vol.Optional("on_delay_s"): DELAY_SCHEMA,
+        vol.Optional("off_delay_s"): DELAY_SCHEMA,
         vol.Optional("threshold_basis"): vol.In(THRESHOLD_BASES),
         vol.Optional("min_soc_percent"): vol.Coerce(float),
         vol.Optional("min_runtime_s"): vol.Coerce(int),
@@ -102,10 +106,10 @@ async def ws_add_device(hass, connection, msg):
         vol.Required("device_id"): str,
         vol.Optional("name"): str,
         vol.Optional("entity_id"): str,
-        vol.Optional("power_w"): vol.Coerce(float),
+        vol.Optional("power_w"): POWER_SCHEMA,
         vol.Optional("hysteresis_w"): vol.Coerce(float),
-        vol.Optional("on_delay_s"): vol.Coerce(int),
-        vol.Optional("off_delay_s"): vol.Coerce(int),
+        vol.Optional("on_delay_s"): DELAY_SCHEMA,
+        vol.Optional("off_delay_s"): DELAY_SCHEMA,
         vol.Optional("mode"): vol.In([MODE_AUTO, MODE_ON, MODE_OFF, MODE_DISABLED]),
         vol.Optional("threshold_basis"): vol.In(THRESHOLD_BASES),
         vol.Optional("min_soc_percent"): vol.Coerce(float),
@@ -196,7 +200,7 @@ async def ws_set_auto_mode(hass, connection, msg):
     if coordinator is None:
         connection.send_error(msg["id"], "not_found", "Unbekannte entry_id")
         return
-    coordinator.set_auto_mode(msg["enabled"])
+    await coordinator.async_set_auto_mode(msg["enabled"])
     connection.send_result(msg["id"], coordinator.state_dict())
 
 
@@ -234,21 +238,42 @@ async def ws_set_settings(hass, connection, msg):
 )
 @websocket_api.async_response
 async def ws_subscribe(hass, connection, msg):
-    coordinator = _get_coordinator(hass, msg["entry_id"])
-    if coordinator is None:
+    entry_id = msg["entry_id"]
+    if _get_coordinator(hass, entry_id) is None:
         connection.send_error(msg["id"], "not_found", "Unbekannte entry_id")
         return
 
+    remove_listener = None
+
     @callback
     def _push() -> None:
-        connection.send_message(
-            websocket_api.event_message(msg["id"], coordinator.state_dict())
-        )
+        coordinator = _get_coordinator(hass, entry_id)
+        if coordinator is not None:
+            connection.send_message(
+                websocket_api.event_message(msg["id"], coordinator.state_dict())
+            )
 
-    remove_listener = coordinator.async_add_listener(_push)
-    connection.subscriptions[msg["id"]] = remove_listener
+    @callback
+    def _attach() -> None:
+        """Listen to the entry's current coordinator - a reload creates a new one."""
+        nonlocal remove_listener
+        if remove_listener is not None:
+            remove_listener()
+        remove_listener = _get_coordinator(hass, entry_id).async_add_listener(_push)
+        _push()
+
+    remove_signal = async_dispatcher_connect(
+        hass, SIGNAL_ENTRY_READY.format(entry_id), _attach
+    )
+
+    @callback
+    def _unsubscribe() -> None:
+        remove_signal()
+        remove_listener()
+
+    connection.subscriptions[msg["id"]] = _unsubscribe
     connection.send_result(msg["id"])
-    _push()
+    _attach()
 
 
 def async_register_websocket_commands(hass: HomeAssistant) -> None:
