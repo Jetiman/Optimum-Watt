@@ -82,6 +82,41 @@ function escapeHtml(str) {
   }[c]));
 }
 
+// Why a device in auto mode is still off - see Device.wait_reason.
+function waitReasonText(reason) {
+  switch (reason?.code) {
+    case "power":
+      return `wartet: ${fmtPower(reason.missing_w)} fehlen`;
+    case "soc": {
+      const need = `Speicher erst ab ${Math.round(reason.required)} %`;
+      // Round down, so 79.6 % doesn't read as "80 % of 80 %".
+      return reason.soc === null || reason.soc === undefined
+        ? `wartet: ${need} (Ladestand unbekannt)`
+        : `wartet: ${need} (jetzt ${Math.floor(reason.soc)} %)`;
+    }
+    case "grid_charging":
+      return "⏸ Speicher lädt aus Netz";
+    case "no_reading":
+      return "wartet: kein Messwert vom Sensor";
+    case "stagger":
+      return "gleich dran: Pause zwischen Schaltungen";
+    case "new_reading":
+      return "gleich dran: wartet auf neuen Messwert";
+    case "auto_off":
+      return "Automatik ist ausgeschaltet";
+    default:
+      return "";
+  }
+}
+
+// What the device does next: the reason it's waiting, else its countdown.
+function nextStepText(device) {
+  const reason = waitReasonText(device.wait_reason);
+  if (reason) return reason;
+  const t = fmtSeconds(device.remaining_seconds);
+  return t ? `schaltet in ${t} ${device.active ? "ab" : "ein"}` : "";
+}
+
 // Live state subscription shared by both cards. A failed attempt (e.g. the
 // integration is still starting) is retried on a later hass update, at most
 // every few seconds. `_subGen` identifies the current attempt, so one that
@@ -217,6 +252,7 @@ class OptimumWattCard extends HTMLElement {
       // hardware and would otherwise make the button feel unresponsive).
       device.mode = mode;
       device.remaining_seconds = null;
+      device.wait_reason = null;
       if (mode === "disabled") device.status = "disabled";
       else if (mode === "on") device.status = "manual_on";
       else if (mode === "off") device.status = "manual_off";
@@ -821,6 +857,7 @@ class OptimumWattCard extends HTMLElement {
       if (basisOpt) sub += ` · Basis: ${basisOpt.label}`;
     }
     if (
+      device.wait_reason?.code !== "grid_charging" &&
       device.threshold_basis === "surplus_pre_storage" &&
       this._latestState &&
       this._latestState.pre_storage_grid_blocked
@@ -833,10 +870,8 @@ class OptimumWattCard extends HTMLElement {
     if (device.switch_unreachable) {
       sub += ` · ⚠ Schalter nicht erreichbar`;
     } else {
-      const remainingText = fmtSeconds(device.remaining_seconds);
-      if (remainingText) {
-        sub += device.active ? ` · schaltet in ${remainingText} ab` : ` · schaltet in ${remainingText} ein`;
-      }
+      const next = nextStepText(device);
+      if (next) sub += ` · ${next}`;
     }
     if (device.min_runtime_s) {
       sub += ` · ${fmtMinutes(device.runtime_today_s)}/${fmtMinutes(device.min_runtime_s)} min bis ${device.min_runtime_deadline}`;
@@ -1381,6 +1416,7 @@ class OptimumWattControlCard extends HTMLElement {
     // Optimistic update; the next pushed state confirms it.
     device.mode = mode;
     device.remaining_seconds = null;
+    device.wait_reason = null;
     if (mode === "disabled") device.status = "disabled";
     else if (mode === "on") device.status = "manual_on";
     else if (mode === "off") device.status = "manual_off";
@@ -1423,9 +1459,9 @@ class OptimumWattControlCard extends HTMLElement {
       else if (pending) dot = "pending";
       let sub = STATUS_LABELS[device.status] || device.status;
       if (device.switch_unreachable) sub = "⚠ Schalter nicht erreichbar";
-      else if (pending) {
-        const t = fmtSeconds(device.remaining_seconds);
-        sub += device.active ? ` · schaltet in ${t} ab` : ` · schaltet in ${t} ein`;
+      else {
+        const next = nextStepText(device);
+        if (next) sub += ` · ${next}`;
       }
       let powerHtml = "";
       if (this._config.show_power) {

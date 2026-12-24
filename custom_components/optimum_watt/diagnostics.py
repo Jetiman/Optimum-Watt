@@ -66,6 +66,7 @@ async def async_get_config_entry_diagnostics(
                 "insufficient_since_age_s": age(d.insufficient_since),
                 "recovered_since_age_s": age(d.recovered_since),
                 "last_on_at_age_s": age(d.last_on_at),
+                "wait_reason": d.wait_reason,
                 "surplus_met": d.surplus_met,
                 "deficit_met": d.deficit_met,
                 "catchup_active": d.catchup_active,

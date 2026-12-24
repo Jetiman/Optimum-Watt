@@ -228,6 +228,9 @@ class Device:
     # about to switch, because right now it doesn't qualify at all.
     surplus_met: bool = False
     deficit_met: bool = False
+    # Why a device in auto mode is currently off, for display only:
+    # {"code": ..., plus values}. None while it's on or just counting down.
+    wait_reason: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         # Give mode_effective a sane value before the first cascade tick.
@@ -307,6 +310,7 @@ class Device:
                 "info_readings": info_readings or [],
                 "mode_effective": self.mode_effective,
                 "schedule_active": self.schedule_active,
+                "wait_reason": self.wait_reason,
             }
         )
         return data
@@ -865,6 +869,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
 
         for device in self.devices:
             device.resolve_mode(now_local)
+            device.wait_reason = None
             self._roll_over_runtime(device, now_local)
             if device.mode_effective != MODE_AUTO:
                 # A timer kept from before e.g. a schedule window would fire
@@ -890,6 +895,8 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
             for device in self.devices:
                 self._clear_timers(device)
                 device.catchup_active = False
+                if device.mode_effective == MODE_AUTO and not device.active:
+                    device.wait_reason = {"code": "auto_off"}
             return
 
         for device in self.devices:
@@ -929,13 +936,25 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
                 continue
             basis_value = self._basis_value(d.threshold_basis)
             met = False
-            if basis_value is not None and not d.switch_unreachable:
+            if basis_value is None:
+                d.wait_reason = {"code": "no_reading"}
+            elif not d.switch_unreachable:
                 available = (
                     basis_value
                     if not sequential_on or d.threshold_basis == THRESHOLD_BASIS_PRODUCTION
                     else basis_value - reserved_w
                 )
                 met = available >= d.on_threshold_w
+                if not met:
+                    d.wait_reason = (
+                        {"code": "grid_charging"}
+                        if d.threshold_basis == THRESHOLD_BASIS_SURPLUS_PRE_STORAGE
+                        and self.pre_storage_grid_blocked
+                        else {
+                            "code": "power",
+                            "missing_w": math.ceil(d.on_threshold_w - available),
+                        }
+                    )
             if met and d.min_soc_percent > 0:
                 # Extra gate: normally won't switch on until the battery
                 # itself is charged enough - but only actually applies while
@@ -953,6 +972,12 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
                 )
                 if not grid_covers_it:
                     met = self.storage_soc is not None and self.storage_soc >= d.min_soc_percent
+                    if not met:
+                        d.wait_reason = {
+                            "code": "soc",
+                            "soc": self.storage_soc,
+                            "required": d.min_soc_percent,
+                        }
             d.surplus_met = met
             qualifies, d.insufficient_since = self._debounced_still_qualifies(
                 now, met, d.surplus_since, d.insufficient_since
@@ -964,11 +989,15 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
                 reserved_w += d.power_w
             if d.surplus_since is None:
                 d.surplus_since = now
-            elif met and now - d.surplus_since >= timedelta(seconds=d.on_delay_s) and (
-                self._last_cascade_on_at is None
-                or (now - self._last_cascade_on_at).total_seconds() >= self.cascade_stagger_s
-            ) and self._reading_covers_last_switch_on(d.threshold_basis, now):
-                if await self._turn_on(d, now):
+            elif met and now - d.surplus_since >= timedelta(seconds=d.on_delay_s):
+                if (
+                    self._last_cascade_on_at is not None
+                    and (now - self._last_cascade_on_at).total_seconds() < self.cascade_stagger_s
+                ):
+                    d.wait_reason = {"code": "stagger"}
+                elif not self._reading_covers_last_switch_on(d.threshold_basis, now):
+                    d.wait_reason = {"code": "new_reading"}
+                elif await self._turn_on(d, now):
                     self._last_cascade_on_at = now
 
         # Turn OFF: every active device in auto mode mirrors the ON cascade

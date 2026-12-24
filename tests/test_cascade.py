@@ -190,3 +190,56 @@ async def test_real_grid_charging_still_switches_off(rig):
     )
     await rig.run(120)
     assert rig.calls == [("a", "turn_off")]
+
+
+def _reason(coordinator, index=0):
+    return coordinator.devices[index].wait_reason
+
+
+async def test_wait_reason_missing_power(rig):
+    rig.switches(a="off", b="off")
+    c = await rig.start([make_device("a"), make_device("b", 300)], 99.5)
+    await rig.run(10)
+    assert _reason(c) == {"code": "power", "missing_w": 401}
+    rig.grid(600)
+    c._update_power_from_state(rig.hass.states.get("sensor.grid"))
+    await rig.run(10)
+    assert _reason(c) is None  # just counting down
+    c.cascade_mode = "sequential"
+    await rig.run(10)
+    assert _reason(c, 1) == {"code": "power", "missing_w": 200}
+
+
+async def test_wait_reason_soc_and_grid_charging(rig):
+    rig.hass.states.async_set("sensor.battery", "3000")
+    rig.hass.states.async_set("sensor.soc", "62")
+    rig.switches(a="off")
+    c = await rig.start(
+        [make_device("a", threshold_basis="surplus_pre_storage", min_soc_percent=80)],
+        0,
+        storage_power_entity="sensor.battery",
+        storage_soc_entity="sensor.soc",
+    )
+    await rig.run(10)
+    assert _reason(c) == {"code": "soc", "soc": 62.0, "required": 80}
+    c.current_power_w = -2000
+    await rig.run(10)
+    assert _reason(c) == {"code": "grid_charging"}
+
+
+async def test_wait_reason_after_delay_and_when_it_does_not_apply(rig):
+    rig.switches(a="off", b="off", c="off")
+    c = await rig.start([make_device("a"), make_device("b"), make_device("c", mode="off")], 5000)
+    rig.reporting = False
+    await rig.run(70)
+    assert _reason(c, 0) is None
+    assert _reason(c, 1) == {"code": "stagger"}
+    await rig.run(10)
+    assert _reason(c, 1) == {"code": "new_reading"}
+    assert _reason(c, 2) is None
+    c.current_power_w = None
+    await rig.run(10)
+    assert _reason(c, 1) == {"code": "no_reading"}
+    c.auto_mode = False
+    await rig.run(10)
+    assert [_reason(c, i) for i in range(3)] == [None, {"code": "auto_off"}, None]

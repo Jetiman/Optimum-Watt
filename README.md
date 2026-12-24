@@ -181,7 +181,8 @@ entry_id: 01H...   # zu finden in der URL unter Einstellungen → Geräte & Dien
 Die Karte zeigt:
 
 - den aktuellen Überschuss und einen Automatik-Umschalter,
-- eine Geräteliste mit Status, Restzeit bis zur nächsten Schaltung,
+- eine Geräteliste mit Status, Restzeit bis zur nächsten Schaltung oder dem
+  Grund, warum ein Gerät noch wartet (z. B. „wartet: 400 W fehlen"),
   Auf/Ab-Pfeilen zum Priorisieren, Auto/An/Aus-Buttons, sowie
   Bearbeiten- und Löschen-Aktionen,
 - einen „+ Gerät hinzufügen"-Button mit Formular (Name, Schalter,

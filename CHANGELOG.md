@@ -16,6 +16,7 @@ Abschnitt hier erzeugt (siehe `.github/workflows/release.yml`).
 - Geändert: Der Sensor-Timeout erkennt jetzt auch einen Einspeise-Sensor, der auf einem alten Wert eingefroren ist. Den Timeout deutlich länger wählen als den Meldeabstand des Sensors.
 - Geändert: Vor dem nächsten Einschalten wird auf einen neuen Messwert gewartet (höchstens 2 Minuten), damit bei langsamen Zählern nicht zwei Geräte auf denselben Überschuss einschalten.
 - Geändert: Der Service add_device bietet auch input_boolean, light und fan an und lehnt 0 W Leistungsbedarf ab.
+- Neu: Beide Karten zeigen bei wartenden Geräten den Grund an, z. B. „wartet: 400 W fehlen“ oder „wartet: Speicher erst ab 80 % (jetzt 62 %)“.
 
 ## v0.4.9 – Überschuss in der Schnellsteuerung
 
