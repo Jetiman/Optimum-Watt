@@ -23,8 +23,9 @@ from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, UnitOfPower
 from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.loader import async_get_integration
-from homeassistant.helpers import entity_registry as er, restore_state
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 import homeassistant.util.dt as dt_util
@@ -465,7 +466,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
 
         stored_auto = settings.get("auto_mode")
         self.auto_mode = (
-            stored_auto if isinstance(stored_auto, bool) else self._restored_auto_mode()
+            stored_auto if isinstance(stored_auto, bool) else await self._restored_auto_mode()
         )
         self._last_save_at = dt_util.utcnow()
 
@@ -523,7 +524,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
                 self.hass, [self.storage_soc_entity], _storage_soc_changed
             )
 
-    def _restored_auto_mode(self) -> bool:
+    async def _restored_auto_mode(self) -> bool:
         """Automatic mode as last shown by the switch entity.
 
         Up to v0.4.9 it was only kept there, not in our own storage.
@@ -531,8 +532,15 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         entity_id = er.async_get(self.hass).async_get_entity_id(
             "switch", DOMAIN, f"{self.entry.entry_id}_auto_mode"
         )
-        stored = restore_state.async_get(self.hass).last_states.get(entity_id or "")
-        return stored is None or stored.state.state != "off"
+        if entity_id is None:
+            return True
+        # Ask the way an entity would: where Home Assistant keeps the states
+        # is internal and changed with 2026.12.
+        entity = RestoreEntity()
+        entity.hass = self.hass
+        entity.entity_id = entity_id
+        state = await entity.async_get_last_state()
+        return state is None or state.state != "off"
 
     @callback
     def async_unload(self) -> None:
