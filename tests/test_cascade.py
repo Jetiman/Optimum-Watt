@@ -243,3 +243,73 @@ async def test_wait_reason_after_delay_and_when_it_does_not_apply(rig):
     c.auto_mode = False
     await rig.run(10)
     assert [_reason(c, i) for i in range(3)] == [None, {"code": "auto_off"}, None]
+
+
+async def _boost(rig, coordinator, minutes):
+    await coordinator.async_boost_device("a", minutes)
+    await rig.run(10)
+    assert rig.calls == [("a", "turn_on")]
+    assert coordinator.devices[0].status_text() == "boost"
+    rig.calls.clear()
+
+
+async def test_boost_returns_to_auto_and_switches_off_without_surplus(rig):
+    rig.switches(a="off")
+    c = await rig.start([make_device("a")], -800)
+    await _boost(rig, c, 60)
+    # The full hour plus the normal off-delay of 60 s.
+    assert await rig.run_until_call(7200) == 3600 - 10 + 60
+    assert rig.calls == [("a", "turn_off")]
+    assert c.devices[0].boost_until is None
+
+
+async def test_boost_keeps_running_afterwards_with_surplus(rig):
+    rig.switches(a="off")
+    c = await rig.start([make_device("a")], 100)
+    await _boost(rig, c, 30)
+    await rig.run(3600)
+    assert rig.calls == []
+    assert c.devices[0].status_text() == "auto_on"
+
+
+async def test_boost_overrides_schedule(rig):
+    rig.switches(a="off")
+    window = {"id": "x", "start": "00:00", "end": "23:59", "days": list(range(7)), "action": "off"}
+    c = await rig.start([make_device("a", schedules=[window])], 0)
+    await _boost(rig, c, 30)
+    assert await rig.run_until_call(3600) == 1800 - 10
+
+
+async def test_boost_switches_off_when_auto_mode_is_off(rig):
+    rig.switches(a="off")
+    c = await rig.start([make_device("a")], 5000)
+    c.auto_mode = False
+    await _boost(rig, c, 30)
+    await rig.run(1700)
+    rig.switches(a="unavailable")
+    await rig.run(600)
+    assert rig.calls == []
+    rig.switches(a="on")
+    await rig.run(10)
+    assert rig.calls == [("a", "turn_off")]
+
+
+@pytest.mark.parametrize("mode", ["auto", "off"])
+async def test_choosing_a_mode_ends_the_boost(rig, mode):
+    rig.switches(a="off")
+    c = await rig.start([make_device("a")], 0)
+    c.auto_mode = False
+    await _boost(rig, c, 30)
+    await c.async_update_device("a", mode=mode)
+    await rig.run(10)
+    assert rig.calls == [("a", "turn_off")]
+    assert c.devices[0].boost_until is None
+
+
+async def test_boost_survives_restart(rig):
+    rig.switches(a="off")
+    c = await rig.start([make_device("a")], 0)
+    await _boost(rig, c, 30)
+    restarted = OptimumWattCoordinator(rig.hass, rig.entry)
+    await restarted.async_setup()
+    assert restarted.devices[0].boost_until == c.devices[0].boost_until

@@ -73,6 +73,8 @@ class Rig:
 
 
 @pytest.fixture
-def rig(hass, freezer) -> Rig:
+async def rig(hass, freezer):
     freezer.move_to("2026-06-10 18:00:00+00:00")
-    return Rig(hass, freezer)
+    rig = Rig(hass, freezer)
+    yield rig
+    await rig.coordinator.async_shutdown()

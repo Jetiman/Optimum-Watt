@@ -54,6 +54,7 @@ async def async_get_config_entry_diagnostics(
                 "entity_state": getattr(hass.states.get(d.entity_id), "state", None),
                 "mode": d.mode,
                 "mode_effective": d.mode_effective,
+                "boost_until": d.boost_until.isoformat() if d.boost_until else None,
                 "schedule_active": d.schedule_active,
                 "active": d.active,
                 "status": d.status_text(),

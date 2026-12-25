@@ -3,6 +3,10 @@
 Die Release-Beschreibung auf GitHub wird automatisch aus dem jeweiligen
 Abschnitt hier erzeugt (siehe `.github/workflows/release.yml`).
 
+## Nächster Build (unveröffentlicht)
+
+- Neu: „Jetzt für X Stunden an“: Über ⏱ läuft ein Gerät für eine gewählte Zeit und geht danach von selbst zurück auf Auto. Auch als Service optimum_watt.turn_on_for.
+
 ## v0.5.0 – Wartegrund in den Karten, zuverlässigere Regelung
 
 ### Neu

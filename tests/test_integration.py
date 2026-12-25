@@ -129,3 +129,17 @@ async def test_unusable_values_are_rejected(hass, hass_storage, hass_ws_client, 
     await ws.send_json({"id": 1, "type": f"{DOMAIN}/add_device", **data})
     assert (await ws.receive_json())["error"]["code"] == "invalid_format"
     assert len(hass.data[DOMAIN][entry.entry_id].devices) == 1
+
+
+async def test_turn_on_for_service(hass, hass_storage, switch_calls):
+    hass.states.async_set("switch.a", "off")
+    entry, _ = await _setup(hass, hass_storage)
+    data = {"entry_id": entry.entry_id, "device_id": "a"}
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            DOMAIN, "turn_on_for", {**data, "minutes": 1441}, blocking=True
+        )
+    await hass.services.async_call(DOMAIN, "turn_on_for", {**data, "minutes": 90}, blocking=True)
+    await hass.data[DOMAIN][entry.entry_id].async_refresh()
+    await hass.async_block_till_done()
+    assert switch_calls[0] == ("switch.a", "turn_on")

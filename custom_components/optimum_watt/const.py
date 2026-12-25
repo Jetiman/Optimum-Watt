@@ -85,6 +85,8 @@ DEFAULT_MAX_GRID_CHARGE_W = 100
 # would be a threshold that is practically always met.
 POWER_SCHEMA = vol.All(vol.Coerce(float), vol.Range(min=0, min_included=False))
 DELAY_SCHEMA = vol.All(vol.Coerce(int), vol.Range(min=0))
+# "On for a while" (see Device.boost_until): one minute up to a day.
+BOOST_MINUTES_SCHEMA = vol.All(vol.Coerce(int), vol.Range(min=1, max=1440))
 
 # Device mode
 MODE_AUTO = "auto"

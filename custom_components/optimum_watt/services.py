@@ -8,6 +8,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
+    BOOST_MINUTES_SCHEMA,
     DELAY_SCHEMA,
     DOMAIN,
     MODE_AUTO,
@@ -23,6 +24,7 @@ SERVICE_ADD_DEVICE = "add_device"
 SERVICE_REMOVE_DEVICE = "remove_device"
 SERVICE_SET_DEVICE_MODE = "set_device_mode"
 SERVICE_SET_AUTO_MODE = "set_auto_mode"
+SERVICE_TURN_ON_FOR = "turn_on_for"
 
 ATTR_ENTRY_ID = "entry_id"
 ATTR_DEVICE_ID = "device_id"
@@ -41,6 +43,7 @@ ATTR_MIN_RUNTIME_DEADLINE = "min_runtime_deadline"
 ATTR_MIN_ON_DURATION_S = "min_on_duration_s"
 ATTR_INFO_ENTITIES = "info_entities"
 ATTR_SCHEDULES = "schedules"
+ATTR_MINUTES = "minutes"
 
 DEADLINE_SCHEMA = vol.Any(vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$"), "")
 
@@ -75,6 +78,14 @@ SET_DEVICE_MODE_SCHEMA = vol.Schema(
         vol.Required(ATTR_ENTRY_ID): cv.string,
         vol.Required(ATTR_DEVICE_ID): cv.string,
         vol.Required(ATTR_MODE): vol.In([MODE_AUTO, MODE_ON, MODE_OFF, MODE_DISABLED]),
+    }
+)
+
+TURN_ON_FOR_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_ENTRY_ID): cv.string,
+        vol.Required(ATTR_DEVICE_ID): cv.string,
+        vol.Required(ATTR_MINUTES): BOOST_MINUTES_SCHEMA,
     }
 )
 
@@ -134,6 +145,17 @@ async def async_register_services(hass: HomeAssistant) -> None:
                 f"Unbekannte device_id: {call.data[ATTR_DEVICE_ID]}"
             ) from err
 
+    async def handle_turn_on_for(call: ServiceCall) -> None:
+        coordinator = _coordinator(hass, call.data[ATTR_ENTRY_ID])
+        try:
+            await coordinator.async_boost_device(
+                call.data[ATTR_DEVICE_ID], call.data[ATTR_MINUTES]
+            )
+        except KeyError as err:
+            raise ServiceValidationError(
+                f"Unbekannte device_id: {call.data[ATTR_DEVICE_ID]}"
+            ) from err
+
     async def handle_set_auto_mode(call: ServiceCall) -> None:
         coordinator = _coordinator(hass, call.data[ATTR_ENTRY_ID])
         await coordinator.async_set_auto_mode(call.data[ATTR_ENABLED])
@@ -149,6 +171,9 @@ async def async_register_services(hass: HomeAssistant) -> None:
         SERVICE_SET_DEVICE_MODE,
         handle_set_device_mode,
         schema=SET_DEVICE_MODE_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_TURN_ON_FOR, handle_turn_on_for, schema=TURN_ON_FOR_SCHEMA
     )
     hass.services.async_register(
         DOMAIN, SERVICE_SET_AUTO_MODE, handle_set_auto_mode, schema=SET_AUTO_MODE_SCHEMA

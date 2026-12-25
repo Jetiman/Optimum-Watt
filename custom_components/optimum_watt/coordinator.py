@@ -195,6 +195,11 @@ class Device:
     # default, so a device without schedules behaves exactly as before.
     schedules: list[dict[str, Any]] = field(default_factory=list)
 
+    # "On for X hours": forced on until then, ahead of mode and schedules.
+    # Afterwards the device is back in auto mode. Stays set past its end
+    # until _finish_boosts has dealt with it.
+    boost_until: datetime | None = None
+
     active: bool = False
     # `mode` resolved against `schedules` for the current tick, plus whether
     # a schedule is doing the overriding right now. Not persisted - the
@@ -241,6 +246,10 @@ class Device:
 
         Later entries in the list win when two windows overlap.
         """
+        if self.boost_active(now_local):
+            self.mode_effective = MODE_ON
+            self.schedule_active = False
+            return
         for schedule in reversed(self.schedules):
             if _schedule_active_at(schedule, now_local):
                 self.mode_effective = schedule["action"]
@@ -248,6 +257,9 @@ class Device:
                 return
         self.mode_effective = self.mode
         self.schedule_active = False
+
+    def boost_active(self, now: datetime) -> bool:
+        return self.boost_until is not None and now < self.boost_until
 
     @property
     def on_threshold_w(self) -> float:
@@ -259,6 +271,8 @@ class Device:
 
     def status_text(self) -> str:
         mode = self.mode_effective
+        if self.boost_active(dt_util.utcnow()):
+            return "boost"
         if mode == MODE_DISABLED:
             return "disabled"
         if mode == MODE_ON:
@@ -288,6 +302,7 @@ class Device:
             "min_on_duration_s": self.min_on_duration_s,
             "info_entities": list(self.info_entities),
             "schedules": [dict(s) for s in self.schedules],
+            "boost_until": self.boost_until.isoformat() if self.boost_until else None,
         }
 
     def to_dict(
@@ -297,6 +312,8 @@ class Device:
         info_readings: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         data = self.to_storage()
+        if not self.boost_active(dt_util.utcnow()):
+            data["boost_until"] = None
         data.update(
             {
                 "active": self.active,
@@ -337,6 +354,7 @@ class Device:
             schedules=[
                 s for s in (_normalize_schedule(r) for r in data.get("schedules", [])) if s
             ],
+            boost_until=dt_util.parse_datetime(data.get("boost_until") or ""),
         )
 
 
@@ -712,13 +730,25 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
             ]
         if "mode" in fields and fields["mode"] is not None:
             # Avoid a stale timer instantly firing if the device returns to auto later.
-            device.surplus_since = None
-            device.deficit_since = None
-            device.insufficient_since = None
-            device.recovered_since = None
+            self._clear_timers(device)
+            # Choosing a mode ends a running boost - for auto the same way as
+            # if its time was up (see _finish_boosts).
+            if device.boost_until is not None:
+                device.boost_until = dt_util.utcnow() if device.mode == MODE_AUTO else None
+            device.resolve_mode(dt_util.now())
         await self._async_save_state()
         self._notify_and_reeval()
         return device
+
+    async def async_boost_device(self, device_id: str, minutes: int) -> None:
+        """Force a device on for a while, then hand it back to auto mode."""
+        device = self._get_device(device_id)
+        device.mode = MODE_AUTO
+        device.boost_until = dt_util.utcnow() + timedelta(minutes=minutes)
+        self._clear_timers(device)
+        device.resolve_mode(dt_util.now())
+        await self._async_save_state()
+        self._notify_and_reeval()
 
     async def async_remove_device(self, device_id: str) -> None:
         device = self._get_device(device_id)
@@ -875,6 +905,8 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
                 # A timer kept from before e.g. a schedule window would fire
                 # the moment the device returns to auto.
                 self._clear_timers(device)
+
+        await self._finish_boosts(now)
 
         if (
             self._last_save_at is None
@@ -1103,6 +1135,29 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
                 device.last_on_at = None
                 device.activated_at = None
                 device.catchup_active = False
+
+    async def _finish_boosts(self, now: datetime) -> None:
+        """Wrap up every "on for X hours" whose time is up.
+
+        With the cascade running, the device simply goes on in auto mode:
+        it stays on if the surplus covers it, or else runs into its
+        off-delay. With automatic mode off nobody would ever switch it off
+        again, so that has to happen here - retried while the switch is
+        unreachable.
+        """
+        changed = False
+        for device in self.devices:
+            if device.boost_until is None or device.boost_active(now):
+                continue
+            if not self.auto_mode and device.mode_effective == MODE_AUTO:
+                if device.switch_unreachable:
+                    continue
+                if device.active and not await self._turn_off(device):
+                    continue
+            device.boost_until = None
+            changed = True
+        if changed:
+            await self._async_save_state()
 
     async def _sync_manual_mode(self, device: Device) -> None:
         """Force the relay to match a manual / scheduled override, independent of surplus."""

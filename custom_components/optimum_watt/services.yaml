@@ -183,6 +183,36 @@ set_device_mode:
             - "off"
             - "disabled"
 
+turn_on_for:
+  name: Für eine Zeit einschalten
+  description: Schaltet ein Gerät unabhängig vom Überschuss für die angegebene Zeit ein. Danach läuft es im Modus Auto weiter.
+  fields:
+    entry_id:
+      name: Optimum Watt
+      description: Die betroffene Instanz.
+      required: true
+      selector:
+        config_entry:
+          integration: optimum_watt
+    device_id:
+      name: Geräte-ID
+      description: Die ID des betroffenen Geräts.
+      required: true
+      selector:
+        text:
+    minutes:
+      name: Dauer
+      description: Wie lange das Gerät an bleiben soll (höchstens 24 Stunden).
+      required: true
+      example: 120
+      selector:
+        number:
+          min: 1
+          max: 1440
+          step: 1
+          unit_of_measurement: min
+          mode: box
+
 set_auto_mode:
   name: Automatik umschalten
   description: Schaltet die gesamte Kaskadensteuerung einer Instanz ein oder aus.

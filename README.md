@@ -70,6 +70,10 @@ Nach der Einrichtung hinterlegst du nur einen Sensor, der die aktuelle
 - Jedes Gerät lässt sich jederzeit manuell auf **An** oder **Aus**
   erzwingen, unabhängig von der Automatik. Ein globaler Automatik-Schalter
   schaltet die gesamte Kaskade ein/aus.
+- Über **⏱** läuft ein Gerät sofort **für eine bestimmte Zeit** (z. B. 2 h),
+  auch ohne Überschuss und auch während einer Schaltzeit. Danach geht es von
+  selbst zurück auf **Auto**; ist die globale Automatik aus, wird es
+  ausgeschaltet. Ein Klick auf Auto, An oder Aus beendet die Zeit vorher.
 - Optional (unter „Erweitert") eine **Mindestlaufzeit pro Tag** mit
   Uhrzeit: Hat ein Gerät bis zu dieser Uhrzeit die eingestellte Laufzeit
   noch nicht erreicht, schaltet Optimum Watt es rechtzeitig davor auch **ohne
@@ -200,7 +204,7 @@ ein Fenster aktiv ist, überschreibt es den gewählten Modus des Geräts
 ### Schnellsteuerung-Karte
 
 Für den Alltag gibt es zusätzlich eine kompakte Karte ohne Bearbeiten und
-Löschen: pro Gerät eine Zeile mit Status und den Buttons **Auto / An / Aus**,
+Löschen: pro Gerät eine Zeile mit Status und den Buttons **Auto / An / Aus / ⏱**,
 oben ein Umschalter für die globale Automatik. Mit `show_power` erscheint
 hinter dem Namen der aktuelle Verbrauch – er kommt aus dem ersten
 **zusätzlichen Sensor** des Geräts, der in W oder kW misst.
@@ -244,6 +248,7 @@ Für Skripte und Automatisierungen stehen folgende Services bereit
 - `optimum_watt.add_device`
 - `optimum_watt.remove_device`
 - `optimum_watt.set_device_mode` (`auto` / `on` / `off` / `disabled`)
+- `optimum_watt.turn_on_for` (Gerät für `minutes` Minuten einschalten)
 - `optimum_watt.set_auto_mode`
 
 Die Geräte-ID (`device_id`) eines Geräts findest du in der Karte oder per

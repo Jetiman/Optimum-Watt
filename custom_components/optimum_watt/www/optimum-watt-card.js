@@ -14,6 +14,7 @@ const STATUS_LABELS = {
   auto_off: "Aus (Automatik)",
   disabled: "Regelung aus",
   catchup: "Pflichtlauf (Mindestlaufzeit)",
+  boost: "An auf Zeit",
 };
 
 // What a device's threshold is measured against - keep in sync with
@@ -109,8 +110,60 @@ function waitReasonText(reason) {
   }
 }
 
+// "On for X hours": offered durations in minutes.
+const BOOST_CHOICES = [[30, "30 min"], [60, "1 h"], [120, "2 h"], [240, "4 h"], [480, "8 h"]];
+
+function boostEndText(device) {
+  const end = new Date(device.boost_until);
+  const time = end.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  return `bis ${end.toDateString() === new Date().toDateString() ? "" : "morgen "}${time} Uhr`;
+}
+
+// The duration buttons shown below a device after tapping its timer button.
+// They live in card state (`_boostMenuId`) because rows are rebuilt on every
+// push, which would close a native dropdown again.
+function boostMenu(card, device, send) {
+  const row = document.createElement("div");
+  row.className = "ow-boost";
+  row.style.cssText = "flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;";
+  const label = document.createElement("span");
+  label.textContent = "Jetzt an für";
+  label.style.cssText = "font-size:0.8em;margin-right:4px;";
+  row.appendChild(label);
+  const start = (minutes) => {
+    card._boostMenuId = null;
+    // Optimistic update; the next pushed state confirms it.
+    device.mode = "auto";
+    device.status = "boost";
+    device.boost_until = new Date(Date.now() + minutes * 60000).toISOString();
+    device.remaining_seconds = null;
+    device.wait_reason = null;
+    card._render();
+    send({ type: "optimum_watt/boost_device", device_id: device.id, minutes });
+  };
+  const custom = () => {
+    const raw = window.prompt("Wie viele Stunden soll das Gerät an bleiben? (höchstens 24)", "3");
+    if (raw === null) return;
+    const minutes = Math.round(Number(raw.trim().replace(",", ".")) * 60);
+    if (!(minutes >= 1 && minutes <= 1440)) {
+      window.alert("Bitte eine Zahl zwischen 0,1 und 24 eingeben.");
+      return;
+    }
+    start(minutes);
+  };
+  [...BOOST_CHOICES, [null, "andere …"]].forEach(([minutes, text]) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = text;
+    btn.addEventListener("click", () => (minutes === null ? custom() : start(minutes)));
+    row.appendChild(btn);
+  });
+  return row;
+}
+
 // What the device does next: the reason it's waiting, else its countdown.
 function nextStepText(device) {
+  if (device.boost_until) return boostEndText(device);
   const reason = waitReasonText(device.wait_reason);
   if (reason) return reason;
   const t = fmtSeconds(device.remaining_seconds);
@@ -253,6 +306,7 @@ class OptimumWattCard extends HTMLElement {
       device.mode = mode;
       device.remaining_seconds = null;
       device.wait_reason = null;
+      device.boost_until = null;
       if (mode === "disabled") device.status = "disabled";
       else if (mode === "on") device.status = "manual_on";
       else if (mode === "off") device.status = "manual_off";
@@ -905,10 +959,11 @@ class OptimumWattCard extends HTMLElement {
         ${infoHtml}
       </div>
       <div class="em-modes">
-        <button data-mode="auto" class="${device.mode === "auto" ? "active" : ""}">Auto</button>
+        <button data-mode="auto" class="${device.mode === "auto" && !device.boost_until ? "active" : ""}">Auto</button>
         <button data-mode="on" class="${device.mode === "on" ? "active" : ""}">An</button>
         <button data-mode="off" class="${device.mode === "off" ? "active" : ""}">Aus</button>
         <button data-mode="disabled" class="${device.mode === "disabled" ? "active" : ""}" title="Optimum Watt fasst diesen Schalter nicht an">Regelung aus</button>
+        <button data-action="boost" class="${device.boost_until ? "active" : ""}" title="Für eine bestimmte Zeit einschalten">⏱</button>
       </div>
       <button class="em-icon-btn" data-action="edit" title="Bearbeiten">✎</button>
       <button class="em-icon-btn" data-action="delete" title="Löschen">🗑</button>
@@ -918,7 +973,16 @@ class OptimumWattCard extends HTMLElement {
     el.querySelector('[data-action="down"]').addEventListener("click", () => this._moveDevice(device.id, 1));
     el.querySelector('[data-action="edit"]').addEventListener("click", () => this._openEdit(device));
     el.querySelector('[data-action="delete"]').addEventListener("click", () => this._deleteDevice(device.id, device.name));
-    el.querySelectorAll(".em-modes button").forEach((btn) => {
+    el.querySelector('[data-action="boost"]').addEventListener("click", () => {
+      this._boostMenuId = this._boostMenuId === device.id ? null : device.id;
+      this._render();
+    });
+    if (this._boostMenuId === device.id) {
+      const menu = boostMenu(this, device, (msg) => this._callWS(msg));
+      menu.classList.add("em-modes");
+      el.appendChild(menu);
+    }
+    el.querySelectorAll(".em-modes button[data-mode]").forEach((btn) => {
       btn.addEventListener("click", () => this._setMode(device.id, btn.getAttribute("data-mode")));
     });
 
@@ -1417,6 +1481,7 @@ class OptimumWattControlCard extends HTMLElement {
     device.mode = mode;
     device.remaining_seconds = null;
     device.wait_reason = null;
+    device.boost_until = null;
     if (mode === "disabled") device.status = "disabled";
     else if (mode === "on") device.status = "manual_on";
     else if (mode === "off") device.status = "manual_off";
@@ -1480,9 +1545,19 @@ class OptimumWattControlCard extends HTMLElement {
           <div class="ow-sub">${escapeHtml(sub)}</div>
         </div>
         ${controls ? `<div class="ow-modes">
-          ${modes.map(([m, label]) => `<button data-mode="${m}" class="${device.mode === m ? "active" : ""}">${label}</button>`).join("")}
+          ${modes.map(([m, label]) => `<button data-mode="${m}" class="${device.mode === m && !(m === "auto" && device.boost_until) ? "active" : ""}">${label}</button>`).join("")}
+          <button data-action="boost" class="${device.boost_until ? "active" : ""}" title="Für eine bestimmte Zeit einschalten">⏱</button>
         </div>` : ""}`;
-      row.querySelectorAll(".ow-modes button").forEach((btn) => {
+      row.querySelector('[data-action="boost"]')?.addEventListener("click", () => {
+        this._boostMenuId = this._boostMenuId === device.id ? null : device.id;
+        this._render();
+      });
+      if (controls && this._boostMenuId === device.id) {
+        const menu = boostMenu(this, device, (msg) => this._call(msg));
+        menu.classList.add("ow-modes");
+        row.appendChild(menu);
+      }
+      row.querySelectorAll(".ow-modes button[data-mode]").forEach((btn) => {
         btn.addEventListener("click", () => this._setMode(device, btn.getAttribute("data-mode")));
       });
       this._list.appendChild(row);

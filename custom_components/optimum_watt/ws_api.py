@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import (
+    BOOST_MINUTES_SCHEMA,
     CASCADE_MODES,
     DELAY_SCHEMA,
     DOMAIN,
@@ -134,6 +135,29 @@ async def ws_update_device(hass, connection, msg):
     }
     try:
         await coordinator.async_update_device(msg["device_id"], **fields)
+    except KeyError:
+        connection.send_error(msg["id"], "not_found", "Unbekannte device_id")
+        return
+    connection.send_result(msg["id"], coordinator.state_dict())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "optimum_watt/boost_device",
+        vol.Required("entry_id"): str,
+        vol.Required("device_id"): str,
+        vol.Required("minutes"): BOOST_MINUTES_SCHEMA,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_boost_device(hass, connection, msg):
+    coordinator = _get_coordinator(hass, msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_found", "Unbekannte entry_id")
+        return
+    try:
+        await coordinator.async_boost_device(msg["device_id"], msg["minutes"])
     except KeyError:
         connection.send_error(msg["id"], "not_found", "Unbekannte device_id")
         return
@@ -281,6 +305,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_list_devices)
     websocket_api.async_register_command(hass, ws_add_device)
     websocket_api.async_register_command(hass, ws_update_device)
+    websocket_api.async_register_command(hass, ws_boost_device)
     websocket_api.async_register_command(hass, ws_remove_device)
     websocket_api.async_register_command(hass, ws_reorder_devices)
     websocket_api.async_register_command(hass, ws_set_auto_mode)
