@@ -10,6 +10,7 @@ Abschnitt hier erzeugt (siehe `.github/workflows/release.yml`).
 - Behoben: Nach dem Update von v0.4.9 oder älter startete Optimum Watt unter Home Assistant 2026.12 nicht, der Eintrag in der Seitenleiste fehlte. Geräte und Einstellungen sind dabei nicht verloren gegangen.
 - Neu: Im neuen Design lassen sich Geräte durch Ziehen umsortieren, am Handy nach kurzem Gedrückthalten.
 - Geändert: Das neue Design ist kompakter, vor allem am Rechner. Als Karte im Dashboard ist sein Hintergrund durchsichtig.
+- Behoben: Die Mindestlaufzeit steht nur noch beim Gerät, solange sie gilt, also nicht bei Geräten, die von Hand ausgeschaltet sind.
 
 ## v0.6.0 – „Jetzt an für“, Störungsmeldung und Grenze für den Speicher
 

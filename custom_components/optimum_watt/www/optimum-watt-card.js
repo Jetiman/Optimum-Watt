@@ -920,7 +920,8 @@ class ModernView {
     // both cases a tap on the switch explains instead of doing nothing.
     const locked = !device.boost_until && (device.schedule_active || device.mode === "disabled");
     const extra = (device.info_readings || []).map((r) => this._readingText(r.entity_id, r));
-    if (device.min_runtime_s && !this._compact) {
+    // Only while it counts: a device that is off by hand isn't made to run.
+    if (device.min_runtime_s && !this._compact && this._state.auto_mode && device.mode_effective === "auto") {
       const ran = `heute ${minutesText(Math.floor(device.runtime_today_s / 60))} von ${minutesText(device.min_runtime_s / 60)}`;
       extra.push(ran.replace(/ /g, "\u00a0"));
     }
@@ -2318,7 +2319,7 @@ class OptimumWattCard extends HTMLElement {
       const next = nextStepText(device);
       if (next) sub += ` · ${next}`;
     }
-    if (device.min_runtime_s) {
+    if (device.min_runtime_s && this._latestState.auto_mode && device.mode_effective === "auto") {
       sub += ` · ${fmtMinutes(device.runtime_today_s)}/${fmtMinutes(device.min_runtime_s)} min bis ${device.min_runtime_deadline}`;
     } else if (device.runtime_today_s >= 60) {
       sub += ` · heute ${fmtRuntime(device.runtime_today_s)}`;

@@ -445,3 +445,14 @@ async def test_battery_limit_is_saved(rig):
     await again.async_setup()
     assert again.max_discharge_w == 250
     await again.async_shutdown()
+
+
+@pytest.mark.parametrize(("mode", "started"), [("off", False), ("auto", True)])
+async def test_minimum_runtime_leaves_a_device_off_that_was_switched_off_by_hand(
+    rig, mode, started
+):
+    rig.switches(a="off")
+    device = make_device("a", mode=mode, min_runtime_s=86400, min_runtime_deadline="23:59")
+    await rig.start([device], 0)
+    await rig.run(600)
+    assert bool(rig.calls) is started
