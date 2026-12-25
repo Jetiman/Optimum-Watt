@@ -68,6 +68,10 @@ FRESH_READING_MAX_WAIT_S = 120
 # They are also saved on shutdown and reload; this covers a crash.
 RUNTIME_SAVE_INTERVAL_S = 300
 
+# How long a sensor has to be without a value, or a switch unreachable, before
+# it counts as a fault - so a restart or a short WiFi dropout stays silent.
+FAULT_DELAY_S = 120
+
 # Default instance-level setting: 0 = disabled (opt-in). If > 0, all
 # switches get shut down (staggered by CASCADE_STAGGER_S) once the grid
 # power sensor hasn't reported a fresh value for this many seconds - a
@@ -119,6 +123,6 @@ DEFAULT_THRESHOLD_BASIS = THRESHOLD_BASIS_SURPLUS
 # open cards can follow to the new coordinator.
 SIGNAL_ENTRY_READY = f"{DOMAIN}_entry_ready_{{}}"
 
-PLATFORMS = ["sensor", "switch"]
+PLATFORMS = ["binary_sensor", "sensor", "switch"]
 
 STORAGE_VERSION = 1

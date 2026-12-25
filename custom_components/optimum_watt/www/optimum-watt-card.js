@@ -73,6 +73,11 @@ function fmtSeconds(sec) {
   return m > 0 ? `${m}:${String(s).padStart(2, "0")} min` : `${s} s`;
 }
 
+function fmtRuntime(seconds) {
+  const min = Math.floor((seconds || 0) / 60);
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+}
+
 function escapeHtml(str) {
   return String(str ?? "").replace(/[&<>"']/g, (c) => ({
     "&": "&amp;",
@@ -929,6 +934,8 @@ class OptimumWattCard extends HTMLElement {
     }
     if (device.min_runtime_s) {
       sub += ` · ${fmtMinutes(device.runtime_today_s)}/${fmtMinutes(device.min_runtime_s)} min bis ${device.min_runtime_deadline}`;
+    } else if (device.runtime_today_s >= 60) {
+      sub += ` · heute ${fmtRuntime(device.runtime_today_s)}`;
     }
     if (device.schedule_active) {
       sub += ` · ⏱ Schaltzeit`;
@@ -1097,6 +1104,7 @@ class OptimumWattCard extends HTMLElement {
         </div>
       </details>
 
+      ${isAdd ? "" : `<p class="em-form-hint">Geräte-ID: <code style="user-select:all">${escapeHtml(this._editingId)}</code> – für Services in Automationen, dort geht auch der Name.</p>`}
       <div class="em-form-actions">
         <button class="em-btn-secondary" id="em-f-cancel">Abbrechen</button>
         <button class="em-btn-primary" id="em-f-save">${isAdd ? "Hinzufügen" : "Speichern"}</button>

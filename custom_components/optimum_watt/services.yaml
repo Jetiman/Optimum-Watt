@@ -148,8 +148,8 @@ remove_device:
         config_entry:
           integration: optimum_watt
     device_id:
-      name: Geräte-ID
-      description: Die ID des zu entfernenden Geräts (siehe Karte oder list_devices).
+      name: Gerät
+      description: Name oder ID des zu entfernenden Geräts (die ID steht in der Karte unter „Bearbeiten“).
       required: true
       selector:
         text:
@@ -166,8 +166,8 @@ set_device_mode:
         config_entry:
           integration: optimum_watt
     device_id:
-      name: Geräte-ID
-      description: Die ID des betroffenen Geräts.
+      name: Gerät
+      description: Name oder ID des betroffenen Geräts (die ID steht in der Karte unter „Bearbeiten“).
       required: true
       selector:
         text:
@@ -195,8 +195,8 @@ turn_on_for:
         config_entry:
           integration: optimum_watt
     device_id:
-      name: Geräte-ID
-      description: Die ID des betroffenen Geräts.
+      name: Gerät
+      description: Name oder ID des betroffenen Geräts (die ID steht in der Karte unter „Bearbeiten“).
       required: true
       selector:
         text:

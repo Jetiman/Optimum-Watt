@@ -104,6 +104,18 @@ def _coordinator(hass: HomeAssistant, entry_id: str) -> OptimumWattCoordinator:
     return coordinator
 
 
+def _device_id(coordinator: OptimumWattCoordinator, reference: str) -> str:
+    """Accept a device's name as well as its id."""
+    try:
+        return coordinator.resolve_device_id(reference)
+    except KeyError as err:
+        raise ServiceValidationError(f"Unbekanntes Gerät: {reference}") from err
+    except ValueError as err:
+        raise ServiceValidationError(
+            f"Mehrere Geräte heißen {reference} - bitte die Geräte-ID verwenden"
+        ) from err
+
+
 async def async_register_services(hass: HomeAssistant) -> None:
     """Register optimum_watt.* services, once per hass instance."""
 
@@ -127,34 +139,21 @@ async def async_register_services(hass: HomeAssistant) -> None:
 
     async def handle_remove_device(call: ServiceCall) -> None:
         coordinator = _coordinator(hass, call.data[ATTR_ENTRY_ID])
-        try:
-            await coordinator.async_remove_device(call.data[ATTR_DEVICE_ID])
-        except KeyError as err:
-            raise ServiceValidationError(
-                f"Unbekannte device_id: {call.data[ATTR_DEVICE_ID]}"
-            ) from err
+        await coordinator.async_remove_device(
+            _device_id(coordinator, call.data[ATTR_DEVICE_ID])
+        )
 
     async def handle_set_device_mode(call: ServiceCall) -> None:
         coordinator = _coordinator(hass, call.data[ATTR_ENTRY_ID])
-        try:
-            await coordinator.async_update_device(
-                call.data[ATTR_DEVICE_ID], mode=call.data[ATTR_MODE]
-            )
-        except KeyError as err:
-            raise ServiceValidationError(
-                f"Unbekannte device_id: {call.data[ATTR_DEVICE_ID]}"
-            ) from err
+        await coordinator.async_update_device(
+            _device_id(coordinator, call.data[ATTR_DEVICE_ID]), mode=call.data[ATTR_MODE]
+        )
 
     async def handle_turn_on_for(call: ServiceCall) -> None:
         coordinator = _coordinator(hass, call.data[ATTR_ENTRY_ID])
-        try:
-            await coordinator.async_boost_device(
-                call.data[ATTR_DEVICE_ID], call.data[ATTR_MINUTES]
-            )
-        except KeyError as err:
-            raise ServiceValidationError(
-                f"Unbekannte device_id: {call.data[ATTR_DEVICE_ID]}"
-            ) from err
+        await coordinator.async_boost_device(
+            _device_id(coordinator, call.data[ATTR_DEVICE_ID]), call.data[ATTR_MINUTES]
+        )
 
     async def handle_set_auto_mode(call: ServiceCall) -> None:
         coordinator = _coordinator(hass, call.data[ATTR_ENTRY_ID])

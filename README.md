@@ -137,7 +137,8 @@ die letzte reguläre Version herunterladen.
 Im Config-Flow wählst du:
 
 1. **Sensor Einspeiseleistung** (Pflicht) – ein `sensor`-Entity mit der
-   aktuellen Netzleistung in Watt (positiv = Einspeisung). Zeigt dein Sensor
+   aktuellen Netzleistung (positiv = Einspeisung). Sensoren in kW werden
+   automatisch in Watt umgerechnet, auch die folgenden. Zeigt dein Sensor
    Einspeisung als negativen Wert an, aktiviere „Sensor zeigt Einspeisung
    als negativen Wert an".
 2. **Sensor PV-Produktion** (optional) – aktuelle Erzeugungsleistung der
@@ -225,7 +226,7 @@ entry_id: 01H...         # optional, nur bei mehreren Instanzen
 
 ## Erzeugte Entitäten
 
-Pro Instanz wird ein Gerät „Optimum Watt" mit drei zusätzlichen
+Pro Instanz wird ein Gerät „Optimum Watt" mit vier zusätzlichen
 Entitäten für Dashboards/Automatisierungen angelegt:
 
 | Entität | Domain | Beschreibung |
@@ -233,6 +234,7 @@ Entitäten für Dashboards/Automatisierungen angelegt:
 | Automatik | `switch` | Schaltet die gesamte Kaskadensteuerung ein/aus |
 | Überschuss | `sensor` | Aktuelle Einspeiseleistung (normalisiert, W) |
 | Geregelte Geräte | `sensor` | Anzahl Geräte im Modus Auto (unabhängig davon, ob sie gerade an oder aus sind) |
+| Störung | `binary_sensor` | An, wenn ein Sensor ausfällt oder ein Schalter nicht erreichbar ist (nach 2 Minuten). Das Attribut `probleme` nennt die Ursache |
 
 Die einzelnen Geräte selbst (Name, Priorität, Status, Schwellen) sind
 bewusst **keine** eigenen HA-Entitäten, sondern eine dynamische Liste, die
@@ -251,9 +253,23 @@ Für Skripte und Automatisierungen stehen folgende Services bereit
 - `optimum_watt.turn_on_for` (Gerät für `minutes` Minuten einschalten)
 - `optimum_watt.set_auto_mode`
 
-Die Geräte-ID (`device_id`) eines Geräts findest du in der Karte oder per
-Entwicklerwerkzeuge → WebSocket-Befehl `optimum_watt/list_devices`
-(mit der `entry_id` der jeweiligen Instanz).
+Beispiel: Nachricht aufs Handy bei einer Störung (Entitäten anpassen):
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.optimum_watt_storung
+    to: "on"
+actions:
+  - action: notify.mobile_app_handy
+    data:
+      title: Optimum Watt
+      message: "{{ state_attr('binary_sensor.optimum_watt_storung', 'probleme') | join(', ') }}"
+```
+
+Als `device_id` kannst du den **Namen** des Geräts angeben (wenn er nur einmal
+vorkommt) oder seine ID. Die ID steht in der Karte unten im Formular
+„Bearbeiten".
 
 ## Beispiel: Shelly 4PM
 

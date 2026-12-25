@@ -6,6 +6,10 @@ Abschnitt hier erzeugt (siehe `.github/workflows/release.yml`).
 ## Nächster Build (unveröffentlicht)
 
 - Neu: „Jetzt für X Stunden an“: Über ⏱ läuft ein Gerät für eine gewählte Zeit und geht danach von selbst zurück auf Auto. Auch als Service optimum_watt.turn_on_for.
+- Neu: Entität „Störung“ meldet ausgefallene Sensoren und nicht erreichbare Schalter, z. B. für eine Nachricht aufs Handy.
+- Neu: Die große Karte zeigt bei jedem Gerät die Laufzeit von heute.
+- Neu: Services akzeptieren den Gerätenamen statt der Geräte-ID; die ID steht jetzt im Formular „Bearbeiten“.
+- Behoben: Leistungssensoren in kW werden in Watt umgerechnet. Wer Gerätewerte deshalb in kW eingetragen hat, muss sie auf Watt umstellen.
 
 ## v0.5.0 – Wartegrund in den Karten, zuverlässigere Regelung
 

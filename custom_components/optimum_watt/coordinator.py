@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, UnitOfPower
 from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.loader import async_get_integration
@@ -27,6 +28,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 import homeassistant.util.dt as dt_util
+from homeassistant.util.unit_conversion import PowerConverter
 
 from .const import (
     CASCADE_MODE_PARALLEL,
@@ -46,6 +48,7 @@ from .const import (
     DEFAULT_SENSOR_TIMEOUT_S,
     DEFAULT_THRESHOLD_BASIS,
     DOMAIN,
+    FAULT_DELAY_S,
     FRESH_READING_MAX_WAIT_S,
     MODE_AUTO,
     MODE_DISABLED,
@@ -71,6 +74,20 @@ def _parse_number(state: State | None) -> float | None:
     except (ValueError, TypeError):
         return None
     return value if math.isfinite(value) else None
+
+
+def _parse_power_w(state: State | None) -> float | None:
+    """Like _parse_number, converted to watts if the unit is e.g. kW.
+
+    Without a (known) power unit the value is taken as watts.
+    """
+    value = _parse_number(state)
+    if value is None:
+        return None
+    unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+    if unit == UnitOfPower.WATT or unit not in PowerConverter.VALID_UNITS:
+        return value
+    return PowerConverter.convert(value, unit, UnitOfPower.WATT)
 
 
 def _storage_key(entry_id: str) -> str:
@@ -396,6 +413,9 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         self._last_cascade_off_at: datetime | None = None
         self._last_turn_on_at: datetime | None = None
         self._last_save_at: datetime | None = None
+        # Current problems as display texts, and since when each has lasted.
+        self.faults: list[str] = []
+        self._fault_since: dict[str, datetime] = {}
 
         # Instance-level safety setting: shut every switch down (staggered)
         # if any configured power sensor stops reporting a fresh value. 0 = off.
@@ -528,7 +548,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
 
     @callback
     def _update_power_from_state(self, state: State | None) -> None:
-        value = _parse_number(state)
+        value = _parse_power_w(state)
         if value is None:
             self.current_power_w = None
             return
@@ -537,7 +557,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
 
     @callback
     def _update_production_from_state(self, state: State | None) -> None:
-        value = _parse_number(state)
+        value = _parse_power_w(state)
         if value is None:
             self.production_w = None
             return
@@ -547,7 +567,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
     @callback
     def _update_storage_from_state(self, state: State | None) -> None:
         """Normalize so positive = charging, negative = discharging."""
-        value = _parse_number(state)
+        value = _parse_power_w(state)
         if value is None:
             self.storage_w = None
             return
@@ -664,6 +684,21 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
             if device.id == device_id:
                 return device
         raise KeyError(device_id)
+
+    def resolve_device_id(self, reference: str) -> str:
+        """The id of the device with this id or (case-insensitive) name.
+
+        Raises KeyError if there is none, ValueError if a name is ambiguous.
+        """
+        if any(d.id == reference for d in self.devices):
+            return reference
+        wanted = reference.strip().casefold()
+        matches = [d.id for d in self.devices if d.name.strip().casefold() == wanted]
+        if not matches:
+            raise KeyError(reference)
+        if len(matches) > 1:
+            raise ValueError(reference)
+        return matches[0]
 
     async def async_add_device(
         self,
@@ -816,8 +851,8 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         if self.storage_soc_entity and self.storage_soc is not None:
             self._storage_soc_last_seen = now
 
-    def _is_sensor_stale(self, now: datetime) -> bool:
-        """Whether any configured power sensor has gone stale.
+    def _stale_sensors(self, now: datetime) -> list[str]:
+        """The configured sensors that have gone stale.
 
         Covers the grid sensor plus, if set up, the PV production and
         battery sensors - a device relying on either of those for its
@@ -825,19 +860,46 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         is to a dead grid sensor.
         """
         if self.sensor_timeout_s <= 0:
-            return False
+            return []
         self._refresh_last_seen(now)
-        last_seen = [self._power_last_seen]
-        if self.pv_production_entity:
-            last_seen.append(self._production_last_seen)
-        if self.storage_power_entity:
-            last_seen.append(self._storage_last_seen)
-        if self.storage_soc_entity:
-            last_seen.append(self._storage_soc_last_seen)
-        return any(
-            seen is None or (now - seen).total_seconds() >= self.sensor_timeout_s
-            for seen in last_seen
-        )
+        last_seen = [
+            (self.grid_power_entity, self._power_last_seen),
+            (self.pv_production_entity, self._production_last_seen),
+            (self.storage_power_entity, self._storage_last_seen),
+            (self.storage_soc_entity, self._storage_soc_last_seen),
+        ]
+        return [
+            entity_id
+            for entity_id, seen in last_seen
+            if entity_id
+            and (seen is None or (now - seen).total_seconds() >= self.sensor_timeout_s)
+        ]
+
+    def _update_faults(self, now: datetime, stale: list[str]) -> None:
+        """Collect what needs the user's attention, for the fault entity."""
+        current: dict[str, str] = {
+            entity_id: f"Sensor meldet nichts Neues: {entity_id}" for entity_id in stale
+        }
+        for entity_id, value in (
+            (self.grid_power_entity, self.current_power_w),
+            (self.pv_production_entity, self.production_w),
+            (self.storage_power_entity, self.storage_w),
+            (self.storage_soc_entity, self.storage_soc),
+        ):
+            if entity_id and value is None:
+                current[entity_id] = f"Sensor ohne Messwert: {entity_id}"
+        for device in self.devices:
+            if device.switch_unreachable and device.mode_effective != MODE_DISABLED:
+                current[device.id] = (
+                    f"Schalter nicht erreichbar: {device.name} ({device.entity_id})"
+                )
+        self._fault_since = {key: self._fault_since.get(key, now) for key in current}
+        self.faults = [
+            text
+            for key, text in current.items()
+            # A stale sensor has already used up its own timeout.
+            if key in stale or (now - self._fault_since[key]).total_seconds() >= FAULT_DELAY_S
+        ]
 
     def _reading_covers_last_switch_on(self, basis: str, now: datetime) -> bool:
         """Whether the readings behind `basis` are newer than the last switch-on.
@@ -906,6 +968,9 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
                 # the moment the device returns to auto.
                 self._clear_timers(device)
 
+        stale_sensors = self._stale_sensors(now)
+        self._update_faults(now, stale_sensors)
+
         await self._finish_boosts(now)
 
         if (
@@ -914,7 +979,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         ) and any(d.active for d in self.devices):
             await self._async_save_state()
 
-        if self._is_sensor_stale(now):
+        if stale_sensors:
             for device in self.devices:
                 self._clear_timers(device)
             await self._run_stale_sensor_shutdown(now)
@@ -1405,7 +1470,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
             "has_storage_soc_entity": bool(self.storage_soc_entity),
             "regulated_count": self.regulated_device_count,
             "sensor_timeout_s": self.sensor_timeout_s,
-            "sensor_stale": self._is_sensor_stale(dt_util.utcnow()),
+            "sensor_stale": bool(self._stale_sensors(dt_util.utcnow())),
             "max_grid_charge_w": self.max_grid_charge_w,
             "cascade_stagger_s": self.cascade_stagger_s,
             "cascade_mode": self.cascade_mode,

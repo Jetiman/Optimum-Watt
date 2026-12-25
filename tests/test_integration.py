@@ -7,6 +7,7 @@ import pytest
 import voluptuous as vol
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import State
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry, mock_restore_cache
 
@@ -143,3 +144,26 @@ async def test_turn_on_for_service(hass, hass_storage, switch_calls):
     await hass.data[DOMAIN][entry.entry_id].async_refresh()
     await hass.async_block_till_done()
     assert switch_calls[0] == ("switch.a", "turn_on")
+
+
+async def test_services_accept_the_device_name(hass, hass_storage):
+    entry, _ = await _setup(hass, hass_storage, devices=[{**DEVICE, "name": "Boiler"}])
+    data = {"entry_id": entry.entry_id, "device_id": "boiler", "mode": "off"}
+    await hass.services.async_call(DOMAIN, "set_device_mode", data, blocking=True)
+    assert hass.data[DOMAIN][entry.entry_id].devices[0].mode == "off"
+    with pytest.raises(ServiceValidationError, match="Sauna"):
+        await hass.services.async_call(
+            DOMAIN, "set_device_mode", {**data, "device_id": "Sauna"}, blocking=True
+        )
+
+
+async def test_fault_entity(hass, hass_storage):
+    entry, _ = await _setup(hass, hass_storage)
+    entity_id = "binary_sensor.ow_storung"
+    assert hass.states.get(entity_id).state == "off"
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator.faults = ["Sensor ohne Messwert: sensor.grid"]
+    coordinator.async_update_listeners()
+    state = hass.states.get(entity_id)
+    assert state.state == "on"
+    assert state.attributes["probleme"] == ["Sensor ohne Messwert: sensor.grid"]

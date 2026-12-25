@@ -32,6 +32,7 @@ async def async_get_config_entry_diagnostics(
         "auto_mode": coordinator.auto_mode,
         "last_update_success": coordinator.last_update_success,
         "last_evaluate_age_s": age(coordinator._last_evaluate_at),  # noqa: SLF001
+        "faults": coordinator.faults,
         "power": {
             "current_power_w": coordinator.current_power_w,
             "production_w": coordinator.production_w,
@@ -44,7 +45,7 @@ async def async_get_config_entry_diagnostics(
         "settings": {
             "sensor_timeout_s": coordinator.sensor_timeout_s,
             "max_grid_charge_w": coordinator.max_grid_charge_w,
-            "sensor_stale": coordinator._is_sensor_stale(now),  # noqa: SLF001
+            "sensor_stale": bool(coordinator._stale_sensors(now)),  # noqa: SLF001
         },
         "devices": [
             {

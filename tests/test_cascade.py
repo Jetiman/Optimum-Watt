@@ -313,3 +313,59 @@ async def test_boost_survives_restart(rig):
     restarted = OptimumWattCoordinator(rig.hass, rig.entry)
     await restarted.async_setup()
     assert restarted.devices[0].boost_until == c.devices[0].boost_until
+
+
+async def _set_grid(rig, value, unit=None):
+    rig.hass.states.async_set("sensor.grid", value, {"unit_of_measurement": unit} if unit else {})
+    await rig.hass.async_block_till_done()
+
+
+@pytest.mark.parametrize(
+    ("value", "unit", "watts"),
+    [("3.2", "kW", 3200), ("-0.5", "kW", -500), ("750", "W", 750), ("750", None, 750)],
+)
+async def test_power_units_are_converted(rig, value, unit, watts):
+    c = await rig.start([], 0)
+    await _set_grid(rig, value, unit)
+    assert c.current_power_w == pytest.approx(watts)
+
+
+async def test_faults_are_reported_after_a_delay(rig):
+    rig.switches(a="off", b="off", c="unavailable")
+    c = await rig.start(
+        [make_device("a"), make_device("b"), make_device("c", mode="disabled")], 0
+    )
+    rig.switches(a="unavailable")
+    await rig.run(120)
+    assert c.faults == []
+    await rig.run(10)
+    assert c.faults == ["Schalter nicht erreichbar: a (switch.a)"]
+    rig.switches(a="off")
+    await _set_grid(rig, "unavailable")
+    await rig.run(130)
+    assert c.faults == ["Sensor ohne Messwert: sensor.grid"]
+    await _set_grid(rig, "0")
+    await rig.run(10)
+    assert c.faults == []
+
+
+async def test_frozen_sensor_is_a_fault(rig):
+    c = await rig.start([], 0)
+    c.sensor_timeout_s = 300
+    rig.reporting = False
+    await rig.run(290)
+    assert c.faults == []
+    await rig.run(30)
+    assert c.faults == ["Sensor meldet nichts Neues: sensor.grid"]
+
+
+async def test_devices_are_found_by_id_or_unique_name(rig):
+    c = await rig.start([make_device("a"), make_device("b"), make_device("c")], 0)
+    c.devices[0].name = "Boiler"
+    c.devices[1].name = c.devices[2].name = "Pumpe"
+    assert c.resolve_device_id("a") == "a"
+    assert c.resolve_device_id(" boiler ") == "a"
+    with pytest.raises(ValueError):
+        c.resolve_device_id("Pumpe")
+    with pytest.raises(KeyError):
+        c.resolve_device_id("Sauna")
