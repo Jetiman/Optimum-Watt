@@ -148,24 +148,6 @@ Bis Home Assistant 2026.10 (mindestens 2024.8) geht es über HACS: Menü (⋮) �
 *Benutzerdefinierte Repositories*, dieselbe URL mit Typ **Integration**
 hinzufügen, „Optimum Watt" herunterladen und weiter mit dem Neustart.
 
-### Beta-Builds testen
-
-Aus dem `optimum-watt`-Branch entsteht bei jeder Änderung an der Integration
-eine neue Beta mit fortlaufender Nummer (`v<version>-beta.<nummer>`). Unter
-[Releases](https://github.com/Jetiman/Optimum-Watt/releases) steht immer nur
-die neueste, ältere Betas werden gelöscht.
-
-1. Im Marketplace „Optimum Watt" öffnen → Menü (⋮) → **Vorabversionen
-   einschließen**. In HACS schaltest du dafür die Entität „Pre-release" des
-   Repositorys ein.
-2. Die neueste Beta installieren und Home Assistant neu starten.
-
-Die Versionsnummer in der Beta ist die der letzten stabilen Version, auf der
-sie aufbaut: `v0.6.1-beta.…` kann also neuer sein als `v0.6.1`.
-
-Zurück auf stabil: **Vorabversionen ausschließen**, dann über **Andere Version
-installieren** die letzte reguläre Version wählen.
-
 ## Einrichtung
 
 Im Config-Flow wählst du:
