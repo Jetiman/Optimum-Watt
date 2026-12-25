@@ -662,6 +662,16 @@ class OptimumWattCard extends HTMLElement {
           Überschuss gewertet – Geräte mit Basis „Überschuss vor Speicherladung"
           schalten dann ab. 0 = aus (jede Speicherladung zählt als Überschuss).
         </p>
+        <div class="em-form-row" style="margin-top: 8px;">
+          <label>Max. Entladung des Speichers (W)</label>
+          <input type="number" id="em-settings-discharge" min="0" step="10" placeholder="0 = aus" />
+        </div>
+        <p class="em-form-hint">
+          Gibt der Speicher mehr als diesen Wert ab, zählt das wie fehlender
+          Überschuss – Geräte mit Basis „Überschuss (Netzeinspeisung)" laufen
+          dann nicht aus dem Speicher weiter. 0 = aus (Entladung wird ignoriert).
+          Braucht den Speicherleistungs-Sensor.
+        </p>
         <div class="em-form-actions">
           <span class="em-settings-feedback" id="em-settings-feedback"></span>
           <button class="em-btn-primary" id="em-settings-save">Speichern</button>
@@ -727,6 +737,7 @@ class OptimumWattCard extends HTMLElement {
       settingsTimeout: card.querySelector("#em-settings-timeout"),
       settingsTimeoutHint: card.querySelector("#em-settings-timeout-hint"),
       settingsGridCharge: card.querySelector("#em-settings-grid-charge"),
+      settingsDischarge: card.querySelector("#em-settings-discharge"),
       settingsSave: card.querySelector("#em-settings-save"),
       settingsFeedback: card.querySelector("#em-settings-feedback"),
       settingsVersion: card.querySelector("#em-settings-version"),
@@ -779,6 +790,8 @@ class OptimumWattCard extends HTMLElement {
     const sensor_timeout_s = raw !== "" && minutes > 0 ? Math.round(minutes * 60) : 0;
     const gcRaw = this._els.settingsGridCharge.value;
     const max_grid_charge_w = gcRaw !== "" && Number(gcRaw) > 0 ? Math.round(Number(gcRaw)) : 0;
+    const dcRaw = this._els.settingsDischarge.value;
+    const max_discharge_w = dcRaw !== "" && Number(dcRaw) > 0 ? Math.round(Number(dcRaw)) : 0;
     const stRaw = this._els.settingsStagger.value;
     const cascade_stagger_s = stRaw !== "" && Number(stRaw) > 0 ? Math.round(Number(stRaw)) : 10;
     const cascade_mode = this._els.settingsCascadeMode.value || "parallel";
@@ -788,6 +801,7 @@ class OptimumWattCard extends HTMLElement {
         type: "optimum_watt/set_settings",
         sensor_timeout_s,
         max_grid_charge_w,
+        max_discharge_w,
         cascade_stagger_s,
         cascade_mode,
       });
@@ -853,6 +867,11 @@ class OptimumWattCard extends HTMLElement {
     if (document.activeElement !== this._els.settingsGridCharge) {
       this._els.settingsGridCharge.value = state.max_grid_charge_w
         ? String(state.max_grid_charge_w)
+        : "";
+    }
+    if (document.activeElement !== this._els.settingsDischarge) {
+      this._els.settingsDischarge.value = state.max_discharge_w
+        ? String(state.max_discharge_w)
         : "";
     }
 

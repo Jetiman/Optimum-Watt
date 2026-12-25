@@ -234,6 +234,7 @@ async def ws_set_auto_mode(hass, connection, msg):
         vol.Required("entry_id"): str,
         vol.Optional("sensor_timeout_s"): vol.Coerce(int),
         vol.Optional("max_grid_charge_w"): vol.Coerce(int),
+        vol.Optional("max_discharge_w"): vol.Coerce(int),
         vol.Optional("cascade_stagger_s"): vol.Coerce(int),
         vol.Optional("cascade_mode"): vol.In(CASCADE_MODES),
     }
@@ -248,6 +249,7 @@ async def ws_set_settings(hass, connection, msg):
     await coordinator.async_set_settings(
         sensor_timeout_s=msg.get("sensor_timeout_s"),
         max_grid_charge_w=msg.get("max_grid_charge_w"),
+        max_discharge_w=msg.get("max_discharge_w"),
         cascade_stagger_s=msg.get("cascade_stagger_s"),
         cascade_mode=msg.get("cascade_mode"),
     )

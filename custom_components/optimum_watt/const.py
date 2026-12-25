@@ -85,6 +85,12 @@ DEFAULT_SENSOR_TIMEOUT_S = 0
 # the old behaviour).
 DEFAULT_MAX_GRID_CHARGE_W = 100
 
+# Default instance-level setting for the "surplus" basis: how many watts the
+# battery may discharge before that counts as missing surplus. Without it a
+# running device could be fed from the battery all evening, because the grid
+# reading stays at 0 W. 0 = off (battery discharge is ignored).
+DEFAULT_MAX_DISCHARGE_W = 100
+
 # Input limits shared by the websocket API and the services. A power of 0 W
 # would be a threshold that is practically always met.
 POWER_SCHEMA = vol.All(vol.Coerce(float), vol.Range(min=0, min_included=False))

@@ -369,3 +369,79 @@ async def test_devices_are_found_by_id_or_unique_name(rig):
         c.resolve_device_id("Pumpe")
     with pytest.raises(KeyError):
         c.resolve_device_id("Sauna")
+
+
+STORAGE = "sensor.storage"
+
+
+async def start_with_storage(rig, devices, grid, storage, **data):
+    rig.hass.states.async_set(STORAGE, str(storage))
+    return await rig.start(devices, grid, storage_power_entity=STORAGE, **data)
+
+
+@BOTH_MODES
+async def test_device_does_not_keep_running_on_the_battery(rig, cascade_mode):
+    rig.switches(a="on")
+    c = await start_with_storage(rig, [make_device("a", 2000)], 0, -2000)
+    c.cascade_mode = cascade_mode
+    assert await rig.run_until_call(300) == 60
+    assert rig.calls == [("a", "turn_off")]
+
+
+@pytest.mark.parametrize(
+    ("limit", "storage"),
+    [(100, -100), (0, -2000), (3000, -2000), (100, 1500), (100, "unavailable")],
+    ids=["within-limit", "limit-off", "higher-limit", "charging", "no-reading"],
+)
+async def test_battery_limit_leaves_device_running(rig, limit, storage):
+    rig.switches(a="on")
+    c = await start_with_storage(rig, [make_device("a", 2000)], 0, storage)
+    c.max_discharge_w = limit
+    await rig.run(600)
+    assert rig.calls == []
+
+
+async def test_battery_limit_only_drops_as_many_devices_as_needed(rig):
+    rig.switches(a="on", b="on")
+    c = await start_with_storage(rig, [make_device("a", 500), make_device("b", 1000)], 0, -800)
+    while not rig.calls:
+        await rig.run(10)
+    assert rig.calls == [("b", "turn_off")]
+    # b's 1000 W are gone: the battery stops discharging, 200 W are left over.
+    rig.hass.states.async_set(STORAGE, "0")
+    rig.grid(200)
+    await rig.run(600)
+    assert rig.calls == [("b", "turn_off")]
+    assert c.devices[0].active
+
+
+async def test_battery_feeding_the_grid_is_not_surplus(rig):
+    rig.switches(a="off")
+    c = await start_with_storage(rig, [make_device("a", 500)], 800, -800)
+    await rig.run(300)
+    assert rig.calls == []
+    assert c.devices[0].wait_reason == {"code": "power", "missing_w": 400}
+
+
+async def test_battery_limit_does_not_touch_other_bases(rig):
+    rig.switches(a="on")
+    rig.hass.states.async_set("sensor.pv", "3000")
+    await start_with_storage(
+        rig,
+        [make_device("a", 2000, threshold_basis="production")],
+        0,
+        -2000,
+        pv_production_entity="sensor.pv",
+    )
+    await rig.run(600)
+    assert rig.calls == []
+
+
+async def test_battery_limit_is_saved(rig):
+    c = await start_with_storage(rig, [], 0, 0)
+    assert c.state_dict()["max_discharge_w"] == 100
+    await c.async_set_settings(max_discharge_w=250)
+    again = OptimumWattCoordinator(rig.hass, rig.entry)
+    await again.async_setup()
+    assert again.max_discharge_w == 250
+    await again.async_shutdown()

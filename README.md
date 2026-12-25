@@ -102,6 +102,14 @@ Nach der Einrichtung hinterlegst du nur einen Sensor, der die aktuelle
   „Überschuss vor Speicherladung" schalten dann ab (`0` = aus, jede
   Speicherladung zählt als Überschuss). Netzbezug, den die von Optimum Watt
   eingeschalteten Geräte selbst verursachen, zählt dabei nicht mit.
+- Ebenfalls dort: **Max. Entladung des Speichers** (W, Standard 100). Gibt
+  der Speicher mehr als diesen Wert ab, zählt das wie fehlender Überschuss:
+  Geräte mit Basis „Überschuss (Netzeinspeisung)" schalten nach ihrer
+  Ausschaltverzögerung ab, statt abends aus dem Speicher weiterzulaufen
+  (`0` = aus, Entladung wird ignoriert). Wirkt nur mit eingetragenem
+  Speicherleistungs-Sensor, der Laden als positiven Wert liefert (sonst
+  „umkehren" aktivieren). Geräte mit Basis „PV-Produktion", Pflichtlauf und
+  von Hand oder auf Zeit eingeschaltete Geräte sind nicht betroffen.
 
 Alle Änderungen (Gerät hinzufügen/bearbeiten/löschen/verschieben) wirken
 sofort – kein Neustart, kein YAML.

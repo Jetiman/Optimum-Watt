@@ -44,6 +44,7 @@ from .const import (
     DEFAULT_HYSTERESIS_W,
     DEFAULT_ON_DELAY_S,
     DEFAULT_OFF_DELAY_S,
+    DEFAULT_MAX_DISCHARGE_W,
     DEFAULT_MAX_GRID_CHARGE_W,
     DEFAULT_SENSOR_TIMEOUT_S,
     DEFAULT_THRESHOLD_BASIS,
@@ -423,6 +424,9 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         # See DEFAULT_MAX_GRID_CHARGE_W. Guards the "surplus before storage"
         # basis against counting grid-sourced battery charging as surplus.
         self.max_grid_charge_w: int = DEFAULT_MAX_GRID_CHARGE_W
+        # See DEFAULT_MAX_DISCHARGE_W. Keeps devices on the "surplus" basis
+        # from running on the battery.
+        self.max_discharge_w: int = DEFAULT_MAX_DISCHARGE_W
         # See DEFAULT_CASCADE_STAGGER_S.
         self.cascade_stagger_s: int = DEFAULT_CASCADE_STAGGER_S
         # See CASCADE_MODE_PARALLEL / CASCADE_MODE_SEQUENTIAL above.
@@ -451,6 +455,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         settings = stored.get("settings", {})
         self.sensor_timeout_s = settings.get("sensor_timeout_s", DEFAULT_SENSOR_TIMEOUT_S)
         self.max_grid_charge_w = settings.get("max_grid_charge_w", DEFAULT_MAX_GRID_CHARGE_W)
+        self.max_discharge_w = settings.get("max_discharge_w", DEFAULT_MAX_DISCHARGE_W)
         self.cascade_stagger_s = settings.get("cascade_stagger_s", DEFAULT_CASCADE_STAGGER_S)
         stored_mode = settings.get("cascade_mode", DEFAULT_CASCADE_MODE)
         self.cascade_mode = stored_mode if stored_mode in CASCADE_MODES else DEFAULT_CASCADE_MODE
@@ -629,6 +634,17 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         importing = max(-self.current_power_w - own_load, 0.0)
         return min(max(self.storage_w, 0.0), importing) > self.max_grid_charge_w
 
+    @property
+    def excess_discharge_w(self) -> float:
+        """How many watts the battery discharges beyond the allowed limit.
+
+        Without a battery reading this is 0: the sensor is optional, and its
+        failure must not switch off devices that only need the grid reading.
+        """
+        if self.max_discharge_w <= 0 or self.storage_w is None:
+            return 0.0
+        return max(-self.storage_w - self.max_discharge_w, 0.0)
+
     def _basis_value(self, basis: str) -> float | None:
         if basis == THRESHOLD_BASIS_PRODUCTION:
             return self.production_w
@@ -641,7 +657,10 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
                 # so devices on this basis must switch off, not stay on.
                 return -1_000_000.0
             return value
-        return self.current_power_w
+        if self.current_power_w is None:
+            return None
+        # Power out of the battery is missing surplus, just like grid import.
+        return self.current_power_w - self.excess_discharge_w
 
     async def _async_update_data(self) -> None:
         await self._evaluate()
@@ -669,6 +688,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
                     "auto_mode": self.auto_mode,
                     "sensor_timeout_s": self.sensor_timeout_s,
                     "max_grid_charge_w": self.max_grid_charge_w,
+                    "max_discharge_w": self.max_discharge_w,
                     "cascade_stagger_s": self.cascade_stagger_s,
                     "cascade_mode": self.cascade_mode,
                 },
@@ -809,6 +829,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         *,
         sensor_timeout_s: int | None = None,
         max_grid_charge_w: int | None = None,
+        max_discharge_w: int | None = None,
         cascade_stagger_s: int | None = None,
         cascade_mode: str | None = None,
     ) -> None:
@@ -816,6 +837,8 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
             self.sensor_timeout_s = max(int(sensor_timeout_s), 0)
         if max_grid_charge_w is not None:
             self.max_grid_charge_w = max(int(max_grid_charge_w), 0)
+        if max_discharge_w is not None:
+            self.max_discharge_w = max(int(max_discharge_w), 0)
         if cascade_stagger_s is not None:
             # At least 1s - a gap of 0 would switch every expired device in
             # the same instant, defeating the point of staggering at all.
@@ -1472,6 +1495,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
             "sensor_timeout_s": self.sensor_timeout_s,
             "sensor_stale": bool(self._stale_sensors(dt_util.utcnow())),
             "max_grid_charge_w": self.max_grid_charge_w,
+            "max_discharge_w": self.max_discharge_w,
             "cascade_stagger_s": self.cascade_stagger_s,
             "cascade_mode": self.cascade_mode,
             "grid_charge_w": self.grid_charge_w,

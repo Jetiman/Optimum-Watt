@@ -10,6 +10,7 @@ Abschnitt hier erzeugt (siehe `.github/workflows/release.yml`).
 - Neu: Die große Karte zeigt bei jedem Gerät die Laufzeit von heute.
 - Neu: Services akzeptieren den Gerätenamen statt der Geräte-ID; die ID steht jetzt im Formular „Bearbeiten“.
 - Behoben: Leistungssensoren in kW werden in Watt umgerechnet. Wer Gerätewerte deshalb in kW eingetragen hat, muss sie auf Watt umstellen.
+- Neu: Einstellung „Max. Entladung des Speichers“ (Standard 100 W): Geräte mit Basis „Überschuss“ laufen nicht mehr aus dem Speicher weiter. Wer das bisherige Verhalten will, stellt 0 ein.
 
 ## v0.5.0 – Wartegrund in den Karten, zuverlässigere Regelung
 

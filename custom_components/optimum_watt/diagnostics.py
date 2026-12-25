@@ -40,11 +40,13 @@ async def async_get_config_entry_diagnostics(
             "storage_soc": coordinator.storage_soc,
             "surplus_pre_storage_w": coordinator.surplus_pre_storage_w,
             "grid_charge_w": coordinator.grid_charge_w,
+            "excess_discharge_w": coordinator.excess_discharge_w,
             "pre_storage_grid_blocked": coordinator.pre_storage_grid_blocked,
         },
         "settings": {
             "sensor_timeout_s": coordinator.sensor_timeout_s,
             "max_grid_charge_w": coordinator.max_grid_charge_w,
+            "max_discharge_w": coordinator.max_discharge_w,
             "sensor_stale": bool(coordinator._stale_sensors(now)),  # noqa: SLF001
         },
         "devices": [
