@@ -3,14 +3,28 @@
 Die Release-Beschreibung auf GitHub wird automatisch aus dem jeweiligen
 Abschnitt hier erzeugt (siehe `.github/workflows/release.yml`).
 
-## Nächster Build (unveröffentlicht)
+## v0.6.0 – „Jetzt an für“, Störungsmeldung und Grenze für den Speicher
 
-- Neu: „Jetzt für X Stunden an“: Über ⏱ läuft ein Gerät für eine gewählte Zeit und geht danach von selbst zurück auf Auto. Auch als Service optimum_watt.turn_on_for.
-- Neu: Entität „Störung“ meldet ausgefallene Sensoren und nicht erreichbare Schalter, z. B. für eine Nachricht aufs Handy.
-- Neu: Die große Karte zeigt bei jedem Gerät die Laufzeit von heute.
-- Neu: Services akzeptieren den Gerätenamen statt der Geräte-ID; die ID steht jetzt im Formular „Bearbeiten“.
-- Behoben: Leistungssensoren in kW werden in Watt umgerechnet. Wer Gerätewerte deshalb in kW eingetragen hat, muss sie auf Watt umstellen.
-- Neu: Einstellung „Max. Entladung des Speichers“ (Standard 100 W): Geräte mit Basis „Überschuss“ laufen nicht mehr aus dem Speicher weiter. Wer das bisherige Verhalten will, stellt 0 ein.
+### Neu
+- „Jetzt für X Stunden an“: Über ⏱ läuft ein Gerät für eine gewählte Zeit
+  und geht danach von selbst zurück auf Auto. Auch als Service
+  optimum_watt.turn_on_for.
+- Einstellung „Max. Entladung des Speichers“ (Standard 100 W): Geräte mit
+  Basis „Überschuss“ laufen nicht mehr aus dem Speicher weiter.
+- Entität „Störung“ meldet ausgefallene Sensoren und nicht erreichbare
+  Schalter, z. B. für eine Nachricht aufs Handy.
+- Die große Karte zeigt bei jedem Gerät die Laufzeit von heute.
+
+### Geändert
+- Mit eingetragenem Speicherleistungs-Sensor gilt die Entlade-Grenze von
+  100 W sofort nach dem Update. Wer das bisherige Verhalten will, stellt
+  0 ein.
+- Services akzeptieren den Gerätenamen statt der Geräte-ID; die ID steht
+  jetzt im Formular „Bearbeiten“.
+
+### Behoben
+- Leistungssensoren in kW werden in Watt umgerechnet. Wer Gerätewerte
+  deshalb in kW eingetragen hat, muss sie auf Watt umstellen.
 
 ## v0.5.0 – Wartegrund in den Karten, zuverlässigere Regelung
 
