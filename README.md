@@ -7,11 +7,20 @@ Heizstufen legst du beliebige Geräte (z. B. Relais eines Shelly 4PM) direkt
 im mitgelieferten Dashboard-Interface an, priorisierst sie per Reihenfolge
 und stellst Leistungsbedarf sowie Ein-/Ausschaltverzögerung pro Gerät ein.
 
+<p align="center">
+  <img src="assets/screenshot-overview.png" width="300" alt="Übersicht im neuen Design: Geräte als Schaltplan">
+  <img src="assets/screenshot-device.png" width="300" alt="Einstellungen eines Geräts im neuen Design">
+</p>
+<p align="center"><sub>Das neue Design, einschaltbar in den Einstellungen (siehe <a href="#neues-design">Neues Design</a>)</sub></p>
+
 ## Wie es funktioniert
 
 Nach der Einrichtung hinterlegst du nur einen Sensor, der die aktuelle
-**Netz-Einspeiseleistung** liefert. Alles Weitere passiert im Interface
-(einer eigenen Dashboard-Karte):
+**Netz-Einspeiseleistung** liefert. Alles Weitere passiert im Interface, das
+du über die Seitenleiste öffnest oder als Karte in ein Dashboard einbaust.
+
+Die Bezeichnungen hier sind die des Standard-Designs. Wo etwas im neuen Design
+anders heißt, steht es [weiter unten](#neues-design).
 
 - Du legst ein **Gerät** an: Name, zu schaltende Entität (`switch`,
   `input_boolean`, `light` oder `fan`) und
@@ -32,12 +41,16 @@ Nach der Einrichtung hinterlegst du nur einen Sensor, der die aktuelle
   Schaltung aber schon erledigt hat, wird nicht mehr unnötig geschaltet.
   Meldet der Sensor seltener, wartet das nächste Einschalten auf den neuen
   Messwert (höchstens 2 Minuten).
-- **Priorität** ergibt sich aus der Reihenfolge der Geräteliste (per
-  Pfeiltasten verschiebbar): Das oberste Gerät schaltet zuerst ein und
-  zuletzt wieder ab (LIFO – wie ein Wasserstand, der auf- und abfüllt).
-  Fällt der Überschuss komplett weg, schaltet Optimum Watt die aktiven
-  Geräte in dieser Reihenfolge ab, ebenfalls einzeln im Abstand der
-  „Zeit zwischen Schaltungen".
+- Unter „Einstellungen" lassen sich die **Verzögerungen** von **Parallel**
+  (Standard, wie eben beschrieben) auf **Nacheinander** umstellen. Dann
+  beginnt die Verzögerung eines Geräts erst, wenn der Überschuss auch nach
+  Abzug der Geräte reicht, die vor ihm an der Reihe sind.
+- **Priorität** ergibt sich aus der Reihenfolge der Geräteliste (mit den
+  Pfeiltasten verschiebbar, im neuen Design auch durch Ziehen): Das oberste
+  Gerät schaltet zuerst ein und zuletzt wieder ab (LIFO – wie ein
+  Wasserstand, der auf- und abfüllt). Fällt der Überschuss komplett weg,
+  schaltet Optimum Watt die aktiven Geräte also von unten nach oben ab,
+  ebenfalls einzeln im Abstand der „Zeit zwischen Schaltungen".
 - Pro Gerät stellst du ein, **wie lange** der Überschuss anstehen muss,
   bevor zugeschaltet wird (Einschaltverzögerung), und wie lange er
   **weg** sein muss, bevor wieder abgeschaltet wird (Ausschaltverzögerung)
@@ -82,11 +95,14 @@ Nach der Einrichtung hinterlegst du nur einen Sensor, der die aktuelle
   gelaufen, schaltet sie spätestens um 17:30 zwangsweise ein, damit die
   restlichen 1,5 h bis 19:00 noch reinpassen. Der Zähler setzt sich um
   Mitternacht zurück; die Karte zeigt den Fortschritt an der Geräte-Zeile.
+  Das gilt nur für Geräte auf **Auto**: Hast du ein Gerät von Hand auf
+  **Aus** gestellt, startet es auch für die Mindestlaufzeit nicht.
 - Optional (unter „Erweitert") eine **Mindestlaufzeit pro Aktivierung**:
   Ist ein Gerät einmal eingeschaltet, bleibt es mindestens diese Zeit an –
   auch wenn der Überschuss vorher wegfällt. Nützlich für Geräte, die nicht
   ständig kurz an- und wieder ausgeschaltet werden sollen (z. B. eine Pumpe).
-- Unten in der Karte gibt es ein ausklappbares **Einstellungen**-Feld mit
+- Unten in der Karte (im neuen Design über das Regler-Symbol oben rechts) gibt
+  es ein ausklappbares **Einstellungen**-Feld mit
   einem **Sensor-Timeout** (Minuten, leer = aus): Kommt vom Einspeise-Sensor
   so lange kein neuer Wert (ausgefallen oder auf einem alten Wert
   eingefroren), schaltet Optimum Watt sicherheitshalber alle aktiven Geräte
@@ -118,27 +134,37 @@ Die Integration bringt ihr Marken-Icon selbst mit (`custom_components/optimum_wa
 und wird ab Home Assistant 2026.3.0 automatisch mit eigenem Icon statt eines
 Platzhalters angezeigt – ganz ohne separate Einreichung.
 
-## Installation über HACS
+## Installation
 
-1. HACS → Integrationen → Menü (⋮) → *Benutzerdefinierte Repositories*.
-2. Repository-URL hinzufügen, Kategorie **Integration**.
-3. „Optimum Watt" installieren und Home Assistant neu starten.
+Ab Home Assistant 2026.11 ist HACS als **Marketplace** fest eingebaut:
+
+1. Einstellungen → Marketplace → **Über Link hinzufügen**.
+2. `https://github.com/Jetiman/Optimum-Watt` als GitHub-Link eintragen, Typ
+   **Integration**. Dafür muss ein GitHub-Konto verbunden sein.
+3. „Optimum Watt" öffnen, **Installieren** und Home Assistant neu starten.
 4. Einstellungen → Geräte & Dienste → Integration hinzufügen → „Optimum Watt".
+
+Bis Home Assistant 2026.10 (mindestens 2024.8) geht es über HACS: Menü (⋮) →
+*Benutzerdefinierte Repositories*, dieselbe URL mit Typ **Integration**
+hinzufügen, „Optimum Watt" herunterladen und weiter mit dem Neustart.
 
 ### Beta-Builds testen
 
-Der `optimum-watt`-Branch veröffentlicht bei jedem Push einen rollenden
-Beta-Build unter dem Tag `v<version>-beta` (überschreibt sich selbst).
+Aus dem `optimum-watt`-Branch entsteht bei jeder Änderung an der Integration
+eine neue Beta mit fortlaufender Nummer (`v<version>-beta.<nummer>`). Unter
+[Releases](https://github.com/Jetiman/Optimum-Watt/releases) steht immer nur
+die neueste, ältere Betas werden gelöscht.
 
-1. In HACS das Repository „Optimum Watt" öffnen → Menü (⋮) → *Neu
-   herunterladen* → **„Beta-Versionen anzeigen"** aktivieren.
-2. `v0.2.1-beta` auswählen und herunterladen, Home Assistant neu starten.
-3. Für einen neueren Beta-Build denselben Schritt wiederholen (*Neu
-   herunterladen* → `v0.2.1-beta`) – der Tag bleibt gleich, der Inhalt ist
-   aktuell.
+1. Im Marketplace „Optimum Watt" öffnen → Menü (⋮) → **Vorabversionen
+   einschließen**. In HACS schaltest du dafür die Entität „Pre-release" des
+   Repositorys ein.
+2. Die neueste Beta installieren und Home Assistant neu starten.
 
-Zum Zurückwechseln auf stabil: „Beta-Versionen anzeigen" deaktivieren und
-die letzte reguläre Version herunterladen.
+Die Versionsnummer in der Beta ist die der letzten stabilen Version, auf der
+sie aufbaut: `v0.6.1-beta.…` kann also neuer sein als `v0.6.1`.
+
+Zurück auf stabil: **Vorabversionen ausschließen**, dann über **Andere Version
+installieren** die letzte reguläre Version wählen.
 
 ## Einrichtung
 
@@ -153,9 +179,10 @@ Im Config-Flow wählst du:
    Anlage in Watt. Nur nötig, wenn ein Gerät seine Einschaltschwelle direkt
    an der Produktion statt am Überschuss messen soll.
 3. **Sensor Speicherleistung** (optional) – Lade-/Entladeleistung des
-   Akkus in Watt. Nur nötig für die Schwellenbasis „Überschuss vor
-   Speicherladung". Zeigt dein Sensor Laden als negativen Wert an, aktiviere
-   „Sensor zeigt Laden als negativen Wert an".
+   Akkus in Watt. Nötig für die Schwellenbasis „Überschuss vor
+   Speicherladung" und für die Grenzen „Max. Entladung" und „Max.
+   Netz-Ladung des Speichers". Zeigt dein Sensor Laden als negativen Wert
+   an, aktiviere „Sensor zeigt Laden als negativen Wert an".
 4. **Sensor Speicher-Ladestand / SoC** (optional) – Ladestand des Akkus in
    Prozent. Nur nötig, wenn ein Gerät zusätzlich einen Mindest-Speicher-
    Ladestand für die Einschaltung voraussetzen soll.
@@ -164,21 +191,68 @@ Das war's – Geräte fügst du danach im Interface hinzu. Die optionalen
 Sensoren lassen sich jederzeit nachträglich über die Integrationsoptionen
 ergänzen.
 
-## Sidebar-Button
+## Oberfläche
 
 Nach der Einrichtung erscheint automatisch ein **„Optimum Watt"-Eintrag in der
 linken Seitenleiste** (Icon ⚡) – ein Klick öffnet das Interface direkt,
 ganzflächig, ohne dass du dafür ein eigenes Dashboard anlegen musst.
 
-### Neues Design ausprobieren
+### Standard-Design
 
-Unter **Einstellungen** in der Karte lässt sich ein neues, für das Handy
-gemachtes Design einschalten. Es zeigt die Geräte als Schaltplan: Ein Tipp
-auf das Schaltersymbol schaltet ein Gerät von Hand, ein Tipp auf das Gerät
-öffnet alle seine Einstellungen. Die Reihenfolge änderst du durch Ziehen (am
-Handy erst gedrückt halten). Änderungen werden sofort gespeichert. Es
-gilt für beide Karten; ausschalten lässt es sich dort unter
-„Einstellungen" → „Neues Design".
+<p align="center">
+  <img src="assets/screenshot-classic.png" width="340" alt="Geräteliste im Standard-Design">
+</p>
+
+Es zeigt:
+
+- den aktuellen Überschuss und einen Automatik-Umschalter,
+- eine Geräteliste mit Status, Restzeit bis zur nächsten Schaltung oder dem
+  Grund, warum ein Gerät noch wartet (z. B. „wartet: 400 W fehlen"),
+  Auf/Ab-Pfeilen zum Priorisieren, den Buttons Auto / An / Aus / Regelung aus /
+  ⏱ sowie Bearbeiten (✎) und Löschen,
+- „+ Gerät hinzufügen" mit Formular,
+- ganz unten die ausklappbaren **Einstellungen**.
+
+### Neues Design
+
+Für Handy und Desktop gibt es ein neues Design. Du schaltest es unter
+**Einstellungen** mit „Neues Design ausprobieren" ein; es gilt dann für die
+Seite und beide Karten. Zurück geht es über das Regler-Symbol oben rechts →
+„Neues Design".
+
+- Die Geräte hängen wie in einem Schaltplan untereinander. Ein Tipp auf das
+  Schaltersymbol schaltet ein Gerät von Hand, **Auto** am Gerät gibt es wieder
+  an die Automatik zurück.
+- Ein Tipp auf das Gerät öffnet alle seine Einstellungen und „Jetzt an für"
+  (höchstens 24 Stunden).
+- Die Reihenfolge änderst du durch Ziehen (am Handy erst gedrückt halten).
+- Änderungen werden sofort gespeichert, einen Speichern-Knopf gibt es nicht.
+
+Einige Einstellungen heißen dort anders:
+
+| Standard-Design | Neues Design |
+|---|---|
+| Regelung aus | Nicht regeln |
+| ⏱ | Jetzt an für |
+| Leistungsbedarf | Leistung |
+| Ein-/Ausschaltverzögerung | Einschalten nach / Ausschalten nach |
+| Einschaltschwelle bezieht sich auf | Einschalten, wenn |
+| Mindest-Speicher-Ladestand | Einschalten, wenn → Speicher mindestens |
+| Hysterese | Einschalten, wenn → Spielraum |
+| Mindestlaufzeit / Tag, … bis Uhrzeit | Mindestlaufzeit → Am Tag, Fertig bis |
+| Mindestlaufzeit / Aktivierung | Mindestlaufzeit → Am Stück |
+| Zusätzliche Sensoren | Zusatzsensoren |
+
+### Zusätzliche Sensoren und Schaltzeiten
+
+Pro Gerät lassen sich optional **zusätzliche Sensoren** hinterlegen (z. B.
+Temperatur oder aktuelle Leistung). Sie werden nur als Info neben dem
+Gerät angezeigt und haben keinen Einfluss auf die Regelung.
+
+Ebenfalls pro Gerät: **Schaltzeiten** – wiederkehrende Zeitfenster (Von/Bis,
+Wochentage) mit fester Aktion **Auto / An / Aus / Regelung aus**. Solange
+ein Fenster aktiv ist, überschreibt es den gewählten Modus des Geräts
+(z. B. „Mo–Fr 22:00–06:00 → Aus"). Fenster über Mitternacht sind erlaubt.
 
 ## Dashboard-Karte
 
@@ -201,45 +275,31 @@ title: PV-Überschuss
 entry_id: 01H...   # zu finden in der URL unter Einstellungen → Geräte & Dienste → Optimum Watt
 ```
 
-Die Karte zeigt:
-
-- den aktuellen Überschuss und einen Automatik-Umschalter,
-- eine Geräteliste mit Status, Restzeit bis zur nächsten Schaltung oder dem
-  Grund, warum ein Gerät noch wartet (z. B. „wartet: 400 W fehlen"),
-  Auf/Ab-Pfeilen zum Priorisieren, Auto/An/Aus-Buttons, sowie
-  Bearbeiten- und Löschen-Aktionen,
-- einen „+ Gerät hinzufügen"-Button mit Formular (Name, Schalter,
-  Leistungsbedarf, Verzögerungen, erweitert: Hysterese).
-
-Pro Gerät lassen sich optional **zusätzliche Sensoren** hinterlegen (z. B.
-Temperatur oder aktuelle Leistung). Sie werden nur als Info neben dem
-Gerät angezeigt und haben keinen Einfluss auf die Regelung.
-
-Ebenfalls pro Gerät: **Schaltzeiten** – wiederkehrende Zeitfenster (Von/Bis,
-Wochentage) mit fester Aktion **Auto / An / Aus / Regelung aus**. Solange
-ein Fenster aktiv ist, überschreibt es den gewählten Modus des Geräts
-(z. B. „Mo–Fr 22:00–06:00 → Aus"). Fenster über Mitternacht sind erlaubt.
-
 ### Schnellsteuerung-Karte
 
 Für den Alltag gibt es zusätzlich eine kompakte Karte ohne Bearbeiten und
-Löschen: pro Gerät eine Zeile mit Status und den Buttons **Auto / An / Aus / ⏱**,
-oben ein Umschalter für die globale Automatik. Mit `show_power` erscheint
-hinter dem Namen der aktuelle Verbrauch – er kommt aus dem ersten
-**zusätzlichen Sensor** des Geräts, der in W oder kW misst.
+Löschen: pro Gerät eine Zeile mit Status, oben ein Umschalter für die globale
+Automatik. Im Standard-Design hat jede Zeile die Buttons **Auto / An / Aus / ⏱**;
+im neuen Design schaltet ein Tipp auf das Schaltersymbol, ein Tipp auf das
+Gerät öffnet Auto / An / Aus und „Jetzt an für".
+
+Mit `show_power` erscheint am Gerät der aktuelle Verbrauch – er kommt aus dem
+ersten **zusätzlichen Sensor** des Geräts, der in W oder kW misst. Alle Optionen
+lassen sich auch im Karten-Editor einstellen.
 
 ```yaml
 type: custom:optimum-watt-control-card
 title: Geräte            # optional
 show_disabled: false     # true blendet zusätzlich „Regelung aus" ein
 show_auto_switch: true   # false blendet den Automatik-Umschalter aus
-show_power: false        # true zeigt den aktuellen Verbrauch hinter dem Namen
+show_surplus: false      # true zeigt den aktuellen Überschuss in der Kopfzeile
+show_power: false        # true zeigt den aktuellen Verbrauch am Gerät
 show_controls: true      # false = nur Anzeige, ohne Buttons (Automatik-Umschalter nicht klickbar)
 entry_id: 01H...         # optional, nur bei mehreren Instanzen
 ```
 
 <p align="center">
-  <img src="assets/screenshot-list.jpg" width="360" alt="Optimum Watt Geräteliste">
+  <img src="assets/screenshot-control.png" width="340" alt="Schnellsteuerung im neuen Design">
 </p>
 
 ## Erzeugte Entitäten
@@ -286,8 +346,8 @@ actions:
 ```
 
 Als `device_id` kannst du den **Namen** des Geräts angeben (wenn er nur einmal
-vorkommt) oder seine ID. Die ID steht in der Karte unten im Formular
-„Bearbeiten".
+vorkommt) oder seine ID. Die ID steht unten im Formular
+„Bearbeiten", im neuen Design unter „Name und Schalter".
 
 ## Beispiel: Shelly 4PM
 
