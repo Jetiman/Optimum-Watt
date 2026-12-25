@@ -254,7 +254,6 @@ const OW_ICONS = {
   check: '<path d="M5 12l5 5 9-10"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   undo: '<path d="M9 4L4 9l5 5M4 9h10a5.500 5.500 0 0 1 0 11h-3"/>',
-  list: '<path d="M9 6h11M9 12h11M9 18h11M4.500 6v.010M4.500 12v.010M4.500 18v.010"/>',
   gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M5.600 18.400L7 17M17 7l1.400-1.400"/>',
   battery: '<rect x="3" y="7" width="16" height="10" rx="2"/><path d="M22 11v2M7 10v4M11 10v4"/>',
@@ -384,7 +383,7 @@ function loadEntityPicker() {
 const MODERN_CSS = `
 :host { display: block; }
 [hidden] { display: none !important; }
-.ow { --page: #F2F4F6; --card: #fff; --ink: #1B1F23; --soft: #5A636C; --off: #89939C; --act: #0A6EAA; --tint: #DCEBF5; --lit: #FFE2A0; --lit-soft: #5A5340; --live: #B87300; --dead: #B4BDC5; --red: #B3261E; --red-bg: #FBE9E7; color: var(--ink); font-family: var(--ha-font-family-body, Roboto, system-ui, sans-serif); font-size: 16px; line-height: 1.3; -webkit-text-size-adjust: 100%; }
+.ow { --page: #F2F4F6; --card: #fff; --ink: #1B1F23; --soft: #5A636C; --off: #89939C; --act: #0A6EAA; --tint: #DCEBF5; --lit: #FFE2A0; --lit-soft: #5A5340; --live: #B87300; --dead: #B4BDC5; --red: #B3261E; --red-bg: #FBE9E7; --k: 0.8; color: var(--ink); font-family: var(--ha-font-family-body, Roboto, system-ui, sans-serif); font-size: 14px; line-height: 1.3; -webkit-text-size-adjust: 100%; }
 .ow.dark { --page: #111417; --card: #1D2226; --ink: #ECEFF1; --soft: #A5AFB8; --off: #5E6972; --act: #6DBBEA; --tint: #22384A; --lit: #4B3A12; --lit-soft: #CFC29A; --live: #FFC64D; --dead: #48535C; --red: #FFB4AB; --red-bg: #40211E; color-scheme: dark; }
 .ow *, .ow { box-sizing: border-box; }
 h1, p { margin: 0; }
@@ -394,101 +393,181 @@ button:disabled { opacity: 0.35; cursor: default; }
 :focus-visible { outline: 3px solid var(--act); outline-offset: 2px; }
 svg { flex: none; display: block; }
 .app { background: var(--page); border-radius: 20px; display: flex; flex-direction: column; }
+/* On a dashboard its background shows through, whatever it looks like. */
+.app:not(.panel) { background: none; --card: rgba(255, 255, 255, 0.8); --dead: #8D979F; }
+.app.dark:not(.panel) { --card: rgba(29, 34, 38, 0.65); --dead: #7D8992; }
+.app:not(.panel) .main { padding: 0 4px 4px; }
+.app:not(.panel) [aria-pressed="true"], .app:not(.panel) .big.go { color: #fff; }
+.app.dark:not(.panel) [aria-pressed="true"], .app.dark:not(.panel) .big.go { color: #1D2226; }
 .app.panel { border-radius: 0; min-height: 100vh; min-height: 100dvh; }
-.main { flex: 1; width: 100%; max-width: 680px; margin: 0 auto; padding: 0 16px 16px; }
-.head { display: flex; align-items: center; gap: 4px; min-height: 64px; padding: 8px 0; }
-.head h1 { flex: 1; min-width: 0; font-size: 24px; line-height: 1.2; overflow-wrap: break-word; }
-.head .side { font-size: 15px; color: var(--soft); margin-right: 8px; white-space: nowrap; }
+.main { container-type: inline-size; flex: 1; width: 100%; max-width: 680px; margin: 0 auto; padding: 0 16px 16px; }
+.head { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 4px 0; }
+.head h1 { flex: 1; min-width: 0; font-size: 20px; line-height: 1.2; overflow-wrap: break-word; }
+.head .side { font-size: 13px; color: var(--soft); margin-right: 8px; white-space: nowrap; }
 .compact .head { flex-wrap: wrap; }
-.compact .head h1 { font-size: 20px; min-width: min-content; max-width: 100%; }
-.icon { width: 48px; height: 48px; display: grid; place-items: center; flex: none; }
+.compact .head h1 { font-size: 17px; min-width: min-content; max-width: 100%; }
+.icon { width: 44px; height: 44px; display: grid; place-items: center; flex: none; }
 .head .icon:first-child { margin-left: -12px; }
-.switch { display: flex; align-items: center; gap: 8px; min-height: 48px; font-size: 15px; flex: none; }
-.knob { position: relative; width: 52px; height: 32px; border-radius: 16px; background: var(--off); flex: none; }
-.knob::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fff; }
+.switch { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; flex: none; }
+.knob { position: relative; width: 44px; height: 26px; border-radius: 13px; background: var(--off); flex: none; }
+.knob::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; }
 .switch[aria-checked="true"] .knob { background: var(--act); }
-.switch[aria-checked="true"] .knob::after { left: 24px; }
-.alert { padding: 12px 16px; margin-bottom: 12px; border-radius: 16px; background: var(--red-bg); color: var(--red); font-size: 15px; line-height: 1.4; }
-.values { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; padding: 14px 8px; border-radius: 20px; background: var(--card); }
-.values div { display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 14px; }
-.values b { font-size: 20px; font-weight: 500; line-height: 1.3; }
-.wire { height: 12px; width: 4px; margin-left: 18px; background: var(--live); }
+.switch[aria-checked="true"] .knob::after { left: 21px; }
+.alert { padding: 10px 14px; margin-bottom: 8px; border-radius: 12px; background: var(--red-bg); color: var(--red); font-size: 14px; line-height: 1.4; }
+.values { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; padding: 9px 8px; border-radius: 14px; background: var(--card); }
+.values div { display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 13px; }
+.values svg { width: 20px; height: 20px; }
+.values b { font-size: 17px; font-weight: 500; line-height: 1.3; }
+.wire { height: 8px; width: calc(4px * var(--k)); margin-left: calc(18px * var(--k)); background: var(--live); }
 .wire.start { border-radius: 2px 2px 0 0; }
-.row { display: flex; align-items: center; min-height: 92px; position: relative; padding: 6px 0; }
-.row::before { content: ""; position: absolute; left: 18px; top: 0; bottom: -1px; width: 4px; background: var(--live); }
-.row.last::before { bottom: calc(50% + 13px); }
-.lever { width: 104px; height: 72px; flex: none; display: grid; place-items: center; position: relative; }
-.tile { flex: 1; min-width: 0; min-height: 76px; display: flex; align-items: center; border-radius: 20px; background: var(--card); }
+.row { display: flex; align-items: center; min-height: 66px; position: relative; padding: 4px 0; }
+.row::before { content: ""; position: absolute; left: calc(18px * var(--k)); top: 0; bottom: -1px; width: calc(4px * var(--k)); background: var(--live); }
+.row.last::before { bottom: calc(50% + 13px * var(--k)); }
+.lever { width: calc(104px * var(--k)); height: 56px; flex: none; display: grid; place-items: center; position: relative; }
+.lever svg { width: calc(104px * var(--k)); height: calc(60px * var(--k)); }
+.add { padding-top: 8px; }
+.row ~ .add { padding-left: calc(104px * var(--k)); }
+.tile { flex: 1; min-width: 0; min-height: 58px; display: flex; align-items: center; border-radius: 14px; background: var(--card); }
 .tile.on { background: var(--lit); }
 .tile.bad { background: var(--red-bg); }
-.info { flex: 1; min-width: 0; min-height: 76px; display: flex; align-items: center; gap: 8px; padding: 8px 14px 8px 16px; text-align: left; font-size: 15px; border-radius: 20px; }
+.info { flex: 1; min-width: 0; min-height: 58px; display: flex; align-items: center; gap: 8px; padding: 6px 12px; text-align: left; font-size: 13px; border-radius: 14px; }
 .info > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.info b { display: block; font-size: 18px; font-weight: 500; line-height: 1.25; }
+.info b { display: block; font-size: 16px; font-weight: 500; line-height: 1.25; }
 .info .extra { display: block; color: var(--soft); }
 .tile.on .extra { color: var(--lit-soft); }
 .tile.bad .state { color: var(--red); }
-.info .watt { font-size: 16px; font-weight: 500; white-space: nowrap; }
-.undo { width: 58px; height: 56px; margin-right: 10px; border-radius: 16px; font-weight: 500; font-size: 14px; line-height: 1.2; background: var(--tint); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; flex: none; }
-.note { font-size: 14px; line-height: 1.4; color: var(--soft); }
-.big { width: 100%; min-height: 56px; border-radius: 28px; font-size: 17px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.info .watt { font-size: 14px; font-weight: 500; white-space: nowrap; }
+.info .watt.spare { display: none; }
+.undo { width: 50px; height: 46px; margin-right: 6px; border-radius: 11px; font-weight: 500; font-size: 13px; line-height: 1.2; background: var(--tint); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; flex: none; }
+.time { font-size: 17px; }
+.reading { font-size: 15px; font-weight: 500; white-space: nowrap; }
+.sortable .row { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.sorting .row > * { transition: transform 0.15s ease-out; }
+.sorting .row.held { z-index: 1; }
+.sorting .row.held > * { transition: none; }
+.sorting .row.held.settle > * { transition: transform 0.15s ease-out; }
+.sorting .row.held .tile { box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
+.sorting, .sorting * { cursor: grabbing !important; }
+.dense { display: none; }
+.note { font-size: 13px; line-height: 1.4; color: var(--soft); }
+.big { width: 100%; min-height: 46px; border-radius: 14px; font-size: 15px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .big.soft { background: var(--tint); }
 .big.go { background: var(--act); color: var(--card); }
 .big.del { background: var(--red-bg); color: var(--red); }
-.nav { position: sticky; bottom: 0; z-index: 1; background: var(--card); border-radius: 0 0 20px 20px; padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px)); }
-.panel .nav { border-radius: 0; }
-.nav > div { display: grid; grid-template-columns: 1fr 1fr; max-width: 680px; margin: 0 auto; }
-.nav button { min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 14px; color: var(--soft); }
-.nav [aria-current="page"] { color: var(--act); font-weight: 500; }
-.group { background: var(--card); border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 16px; margin-bottom: 12px; }
+.group { background: var(--card); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 14px; margin-bottom: 8px; }
 .field { display: flex; align-items: center; gap: 12px; }
 .label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
-p.name, .name { font-size: 17px; font-weight: 500; line-height: 1.25; }
-.help { font-size: 14px; line-height: 1.35; color: var(--soft); }
-.text { font-size: 15px; line-height: 1.4; color: var(--soft); }
-.stepper { display: flex; align-items: center; gap: 4px; flex: none; }
+p.name, .name { font-size: 15px; font-weight: 500; line-height: 1.25; }
+.help { font-size: 13px; line-height: 1.35; color: var(--soft); }
+.text { font-size: 14px; line-height: 1.4; color: var(--soft); }
+.stepper { display: flex; align-items: center; gap: 2px; flex: none; }
 .stepper button { border-radius: 24px; }
-.stepper .icon { background: var(--tint); border-radius: 50%; }
-.stepper .value { min-width: 82px; min-height: 48px; padding: 0 4px; font-size: 19px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.stepper label { width: 82px; display: flex; align-items: center; justify-content: center; gap: 4px; font-weight: 600; }
-.stepper input { width: 54px; height: 48px; border: 0; border-radius: 12px; background: var(--page); color: inherit; font: inherit; font-size: 18px; text-align: center; padding: 0; appearance: textfield; -moz-appearance: textfield; }
+.stepper .icon { width: 40px; height: 40px; background: var(--tint); border-radius: 50%; }
+.stepper .icon svg { width: 20px; height: 20px; }
+.stepper .value { min-width: 70px; min-height: 44px; padding: 0 4px; font-size: 16px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stepper label { width: 78px; display: flex; align-items: center; justify-content: center; gap: 4px; font-weight: 600; }
+.stepper input { width: 54px; height: 40px; border: 0; border-radius: 10px; background: var(--page); color: inherit; font: inherit; font-size: 16px; text-align: center; padding: 0; appearance: textfield; -moz-appearance: textfield; }
 .stepper input::-webkit-inner-spin-button { display: none; }
 .seg { display: grid; gap: 8px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .seg.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .seg.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .seg.days { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
-.pick { min-height: 52px; padding: 0 6px; border-radius: 26px; background: var(--page); font-weight: 500; line-height: 1.15; }
-.days .pick { padding: 0; border-radius: 16px; }
+.pick { min-height: 44px; padding: 0 6px; border-radius: 12px; background: var(--page); font-weight: 500; line-height: 1.15; }
+.days .pick { padding: 0; border-radius: 10px; }
 .pick[aria-pressed="true"] { background: var(--act); color: var(--card); }
 .more { border-top: 1px solid var(--dead); display: flex; flex-direction: column; }
-.more button { min-height: 64px; display: flex; align-items: center; gap: 12px; text-align: left; border-bottom: 1px solid var(--page); }
+.more button { min-height: 54px; display: flex; align-items: center; gap: 12px; text-align: left; border-bottom: 1px solid var(--page); }
 .options { display: flex; flex-direction: column; gap: 8px; }
-.option { min-height: 68px; display: flex; align-items: center; gap: 12px; text-align: left; padding: 8px 16px; border-radius: 16px; background: var(--page); }
+.option { min-height: 56px; display: flex; align-items: center; gap: 12px; text-align: left; padding: 6px 14px; border-radius: 12px; background: var(--page); }
 .option[aria-checked="true"] { background: var(--tint); }
 .option .tick { color: var(--act); visibility: hidden; }
 .option[aria-checked="true"] .tick { visibility: visible; }
-.input { display: block; width: 100%; height: 56px; border: 0; border-radius: 16px; background: var(--page); color: var(--ink); font: inherit; font-size: 19px; padding: 0 16px; }
+.input { display: block; width: 100%; height: 46px; border: 0; border-radius: 12px; background: var(--page); color: var(--ink); font: inherit; font-size: 16px; padding: 0 14px; }
 .input::placeholder { color: var(--soft); opacity: 1; }
 .stack { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .line { height: 1px; background: var(--dead); }
 code { user-select: all; -webkit-user-select: all; font: inherit; }
-dialog { position: fixed; inset: auto 0 0 0; width: 100%; max-width: 560px; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); margin: 0 auto; padding: 0; border: 0; border-radius: 28px 28px 0 0; background: var(--card); overflow: hidden; }
+dialog { position: fixed; inset: auto 0 0 0; width: 100%; max-width: 560px; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); margin: 0 auto; padding: 0; border: 0; border-radius: 20px 20px 0 0; background: var(--card); overflow: hidden; }
 dialog[open] { display: flex; }
 dialog::backdrop { background: rgba(10, 16, 22, 0.55); }
-.sheet { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 16px; }
+.sheet { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 12px; }
 .sheet > * { flex: none; }
 .sheet .head { min-height: 0; padding: 0; }
-.sheet .head h1 { font-size: 22px; }
-.sheet .head p { font-size: 15px; color: var(--soft); margin-top: 2px; }
+.sheet .head h1 { font-size: 18px; }
+.sheet .head p { font-size: 13px; color: var(--soft); margin-top: 2px; }
 .sheet .head .icon:last-child { margin-right: -8px; }
-.toast { padding: 12px 16px; border-radius: 16px; background: var(--red-bg); color: var(--red); font-size: 15px; margin: 0 16px 12px; position: sticky; bottom: 12px; z-index: 1; }
-.app:not(.compact) .toast { bottom: 88px; }
+.toast { padding: 10px 14px; border-radius: 12px; background: var(--red-bg); color: var(--red); font-size: 14px; margin: 0 16px 12px; position: sticky; bottom: 12px; z-index: 1; }
 .sheet .toast { margin: 0; bottom: 0; }
-@media (min-width: 700px) { dialog { inset: 0; margin: auto; height: fit-content; border-radius: 28px; } }
+/* Room enough: readings and values in one line. */
+@container (min-width: 480px) {
+  .values div { flex-direction: row; justify-content: center; gap: 8px; }
+}
+@container (min-width: 600px) {
+  .info > span:first-child { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; align-items: center; }
+  .info b, .info .state { grid-column: 1; }
+  .info .extra { grid-column: 2; grid-row: 1 / span 2; max-width: 260px; text-align: right; }
+  .info .watt, .info .watt.spare { display: block; min-width: 68px; text-align: right; }
+}
+/* With a mouse nothing has to be as big as a finger. */
+@media (hover: hover) and (pointer: fine) {
+  .ow { --k: 0.7; font-size: 14px; }
+  .dense { display: inline; }
+  .touch { display: none; }
+  .icon, .stepper .icon { width: 36px; height: 36px; }
+  .icon svg { width: 20px; height: 20px; }
+  .app { border-radius: 14px; }
+  .head { min-height: 48px; padding: 6px 0; }
+  .head h1 { font-size: 20px; }
+  .head .icon:first-child { margin-left: -8px; }
+  .compact .head h1 { font-size: 17px; }
+  .head .side { font-size: 13px; }
+  .switch { min-height: 36px; font-size: 14px; }
+  .knob { width: 40px; height: 24px; border-radius: 12px; }
+  .knob::after { top: 3px; left: 3px; width: 18px; height: 18px; }
+  .switch[aria-checked="true"] .knob::after { left: 19px; }
+  .alert, .toast { padding: 8px 12px; border-radius: 10px; font-size: 13px; }
+  .values { padding: 9px 8px; border-radius: 12px; }
+  .values div { font-size: 13px; }
+  .values b { font-size: 16px; }
+  .values svg { width: 18px; height: 18px; }
+  .wire { height: 6px; }
+  .row { min-height: 54px; padding: 3px 0; }
+  .lever { height: 46px; }
+  .tile, .info { min-height: 48px; border-radius: 12px; }
+  .info { padding: 5px 12px; font-size: 13px; }
+  .info b { font-size: 15px; }
+  .info .watt { font-size: 14px; }
+  .undo { flex-direction: row; gap: 5px; width: auto; height: 32px; padding: 0 10px; margin-right: 8px; border-radius: 9px; font-size: 13px; }
+  .undo svg { width: 16px; height: 16px; }
+  .sortable .tile .info { cursor: grab; }
+  .add { padding-top: 6px; }
+  .note, .help, .text { font-size: 13px; }
+  .big { min-height: 40px; border-radius: 12px; font-size: 14px; }
+  .big svg { width: 18px; height: 18px; }
+  .group { padding: 12px 14px; gap: 12px; border-radius: 12px; margin-bottom: 8px; }
+  p.name, .name { font-size: 15px; }
+  .stepper .value { min-width: 74px; min-height: 36px; font-size: 15px; }
+  .stepper label { width: 74px; }
+  .stepper input { width: 52px; height: 34px; border-radius: 8px; font-size: 15px; }
+  .pick { min-height: 36px; border-radius: 10px; }
+  .days .pick { border-radius: 8px; }
+  .more button { min-height: 50px; }
+  .option { min-height: 50px; padding: 6px 12px; border-radius: 10px; }
+  .input { height: 40px; padding: 0 12px; border-radius: 10px; font-size: 15px; }
+  .time { font-size: 16px; }
+  .reading { font-size: 15px; }
+  dialog { max-width: 460px; }
+  .sheet { gap: 12px; padding: 14px 16px 16px; }
+  .sheet .head h1 { font-size: 18px; }
+  .sheet .head p { font-size: 13px; }
+}
+@media (min-width: 700px) { dialog { inset: 0; margin: auto; height: fit-content; border-radius: 20px; } }
 @media (prefers-reduced-motion: no-preference) {
   dialog[open] { animation: ow-in 0.18s ease-out; }
   @keyframes ow-in { from { transform: translateY(24px); opacity: 0; } }
 }
+@media (prefers-reduced-motion: reduce) { .sorting .row > *, .sorting .row.held.settle > * { transition: none; } }
 `;
 
 const DESIGN_HINT_KEY = "optimum_watt_new_design";
@@ -543,12 +622,12 @@ class ModernView {
     this.el = document.createElement("div");
     const root = (this._root = this.el.attachShadow({ mode: "open" }));
     root.innerHTML = `<style>${MODERN_CSS}</style>
-      <div class="ow app"><div class="main"></div><div class="toast" role="alert" hidden></div><div class="nav" hidden></div></div>
+      <div class="ow app"><div class="main"></div><div class="toast" role="alert" hidden></div></div>
       <dialog class="ow"><div class="sheet"></div></dialog>`;
     this._app = root.querySelector(".app");
     this._app.classList.toggle("compact", compact);
+    this._app.classList.toggle("sortable", !compact);
     this._main = root.querySelector(".main");
-    this._nav = root.querySelector(".nav");
     this._toast = root.querySelector(".toast");
     this._dialog = root.querySelector("dialog");
     this._sheetEl = root.querySelector(".sheet");
@@ -556,6 +635,10 @@ class ModernView {
     root.addEventListener("change", (e) => this._onChange(e));
     root.addEventListener("input", (e) => this._onInput(e));
     root.addEventListener("pointerdown", (e) => this._onPress(e));
+    // While a device is dragged the page must not scroll along, and holding
+    // it must not open the browser's menu.
+    this._main.addEventListener("touchmove", (e) => this._drag?.held && e.preventDefault(), { passive: false });
+    this._main.addEventListener("contextmenu", (e) => this._drag?.touch && e.preventDefault());
     root.addEventListener("focusout", (e) => {
       if (e.target.dataset?.number) this._commitNumber(e.target);
       // Catch up on what was held back while typing. Not right away: the
@@ -667,7 +750,7 @@ class ModernView {
   // -- Rendering ----------------------------------------------------------
 
   update() {
-    if (Date.now() < this._pressedUntil) {
+    if (Date.now() < this._pressedUntil || this._drag?.held) {
       this._updateLater = true;
       return;
     }
@@ -680,8 +763,6 @@ class ModernView {
     this._toast.textContent = this._error;
     // Never replace a field the user is typing in.
     if (!this._isTyping(this._main)) this._setHtml(this._main, this._mainHtml());
-    this._nav.hidden = this._compact || !this._state;
-    if (!this._nav.hidden) this._setHtml(this._nav, this._navHtml());
     if (inSheet) this._updateSheet();
   }
 
@@ -758,12 +839,6 @@ class ModernView {
     });
   }
 
-  _navHtml() {
-    const tab = (name, icon, label) =>
-      this._button("tab", `${owIcon(icon)}${label}`, { data: { tab: name }, attrs: this._tab === name ? 'aria-current="page"' : "" });
-    return `<div>${tab("devices", "list", "Geräte")}${tab("settings", "gear", "Einstellungen")}</div>`;
-  }
-
   _mainHtml() {
     const state = this._state;
     const config = this._host._config || {};
@@ -771,7 +846,7 @@ class ModernView {
     if (!state) {
       return `<div class="head">${menu}<h1>${escapeHtml(config.title ?? "Optimum Watt")}</h1></div><p class="text">${escapeHtml(this._message || "Verbinde …")}</p>`;
     }
-    if (this._tab === "settings") return `<div class="head">${menu}<h1>Einstellungen</h1></div>${this._settingsHtml()}`;
+    if (this._tab === "settings") return `<div class="head">${this._iconButton("tab", "back", "Zurück zu den Geräten", { data: { tab: "devices" } })}<h1>Einstellungen</h1></div>${this._settingsHtml()}`;
 
     const controls = !this._compact || config.show_controls !== false;
     const showAuto = !this._compact || config.show_auto_switch !== false;
@@ -780,14 +855,14 @@ class ModernView {
       ? this._switch("auto", state.auto_mode, state.auto_mode ? "Auto" : "Aus", `aria-label="Automatik" ${controls ? "" : "disabled"}`)
       : "";
     const devices = this._devices;
-    return `<div class="head">${menu}<h1>${escapeHtml(config.title ?? "Optimum Watt")}</h1>${side}${auto}</div>
+    return `<div class="head">${menu}<h1>${escapeHtml(config.title ?? "Optimum Watt")}</h1>${side}${auto}${this._compact ? "" : this._iconButton("tab", "gear", "Einstellungen", { data: { tab: "settings" } })}</div>
       ${this._alertHtml(state)}
       ${this._compact ? "" : this._valuesHtml(state)}
       ${devices.length ? `<div class="wire ${this._compact ? "start" : ""}"></div>` : ""}
       ${devices.map((d, i) => this._rowHtml(d, i === devices.length - 1, controls)).join("")}
       ${devices.length ? "" : '<p class="text" style="padding: 16px 4px">Noch keine Geräte. Lege dein erstes Gerät an.</p>'}
-      ${this._compact ? "" : `<div style="padding: 12px 0 0 ${devices.length ? 104 : 0}px">${this._button("add", `${owIcon("plus")}Gerät hinzufügen`, { cls: "big soft" })}</div>
-      ${devices.length > 1 ? '<p class="note" style="margin: 12px 4px 0">Wer weiter oben hängt, kommt zuerst dran.</p>' : ""}`}`;
+      ${this._compact ? "" : `<div class="add">${this._button("add", `${owIcon("plus")}Gerät hinzufügen`, { cls: "big soft" })}</div>
+      ${devices.length > 1 ? '<p class="note" style="margin: 12px 4px 0">Wer weiter oben hängt, kommt zuerst dran. <span class="touch">Zum Umsortieren ein Gerät gedrückt halten und ziehen.</span><span class="dense">Zum Umsortieren ein Gerät mit der Maus ziehen.</span></p>' : ""}`}`;
   }
 
   _surplusText(state) {
@@ -836,7 +911,7 @@ class ModernView {
     const { text, soon, bad } = deviceStatus(device, this._state.auto_mode);
     const on = device.active;
     const wire = on ? "var(--live)" : "var(--dead)";
-    const lever = `<svg width="104" height="60" viewBox="0 0 104 60" fill="none" stroke-width="4" stroke-linecap="round" aria-hidden="true">
+    const lever = `<svg viewBox="0 0 104 60" fill="none" stroke-width="4" stroke-linecap="round" aria-hidden="true">
       <path d="M20 15Q20 30 35 30H46" stroke="var(--live)"/><path d="M78 30H104" stroke="${wire}"/>
       <path d="${on ? "M46 30H78" : "M46 30L74 8"}" stroke="${on || soon ? "var(--live)" : "var(--dead)"}" ${soon ? 'stroke-dasharray="3 8"' : ""}/>
       <circle cx="46" cy="30" r="6" fill="var(--live)"/><circle cx="78" cy="30" r="6" fill="${wire}"/></svg>`;
@@ -856,7 +931,7 @@ class ModernView {
     }
     const info = `<span><b>${escapeHtml(device.name)}</b><span class="state">${escapeHtml(text)}</span>${
       extra.length && !this._compact ? `<span class="extra">${escapeHtml(extra.join(", "))}</span>` : ""
-    }</span>${watt && !(byHand && controls) ? `<span class="watt">${escapeHtml(watt)}</span>` : ""}`;
+    }</span>${watt ? `<span class="watt ${byHand && controls ? "spare" : ""}">${escapeHtml(watt)}</span>` : ""}`;
     const data = { id: device.id };
     return `<div class="row ${last ? "last" : ""}">
       ${controls
@@ -996,7 +1071,7 @@ class ModernView {
 
   _page_schedules(device) {
     const list = (device.schedules || []).map((s, i) =>
-      this._button("schedule", `<span class="label"><span class="name" style="font-size: 20px">${s.start} bis ${s.end} Uhr</span><span class="help">${daysText(s.days)}</span></span><span style="font-weight: 500">${modeLabel(s.action)}</span>${owIcon("next", 20)}`, { cls: "option", data: { index: i } })
+      this._button("schedule", `<span class="label"><span class="name time">${s.start} bis ${s.end} Uhr</span><span class="help">${daysText(s.days)}</span></span><span style="font-weight: 500">${modeLabel(s.action)}</span>${owIcon("next", 20)}`, { cls: "option", data: { index: i } })
     );
     return `${this._sheetHead("Schaltzeiten", escapeHtml(device.name), "main")}
       <p class="text">In diesen Zeiten gilt die feste Aktion statt der eingestellten Betriebsart.${list.length > 1 ? " Überschneiden sich zwei, zählt die untere." : ""}</p>
@@ -1023,7 +1098,7 @@ class ModernView {
 
   _page_sensors(device) {
     const list = (device.info_entities || []).map((id, i) =>
-      `<div class="option" style="padding-right: 4px"><span class="label"><span class="name">${escapeHtml(this._entityName(id))}</span><span class="help">${escapeHtml(id)}</span></span><span style="font-size: 18px; font-weight: 500; white-space: nowrap">${escapeHtml(this._readingText(id))}</span>${this._iconButton("sensorremove", "close", `${this._entityName(id)} entfernen`, { size: 20, data: { index: i } })}</div>`
+      `<div class="option" style="padding-right: 4px"><span class="label"><span class="name">${escapeHtml(this._entityName(id))}</span><span class="help">${escapeHtml(id)}</span></span><span class="reading">${escapeHtml(this._readingText(id))}</span>${this._iconButton("sensorremove", "close", `${this._entityName(id)} entfernen`, { size: 20, data: { index: i } })}</div>`
     );
     return `${this._sheetHead("Zusatzsensoren", escapeHtml(device.name), "main")}
       <p class="text">Die Werte stehen in der Übersicht beim Gerät. Auf das Schalten haben sie keinen Einfluss.</p>
@@ -1132,10 +1207,134 @@ class ModernView {
     };
     window.addEventListener("pointerup", release, true);
     window.addEventListener("pointercancel", release, true);
+    const row = e.button === 0 && !this._drag && !this._compact && e.target.closest?.(".info")?.closest(".row");
+    if (row && this._devices.length > 1) this._prepareDrag(e, row);
+  }
+
+  // -- Sorting by dragging: right away with a mouse, after holding with a finger
+
+  _prepareDrag(e, row) {
+    const drag = (this._drag = { row, touch: e.pointerType !== "mouse", pointer: e.pointerId, x: e.clientX, y: e.clientY, startY: e.clientY });
+    const move = (ev) => {
+      if (ev.pointerId !== drag.pointer) return;
+      const distance = Math.hypot(ev.clientX - drag.x, ev.clientY - drag.startY);
+      drag.y = ev.clientY;
+      if (drag.held) this._moveDrag();
+      else if (drag.touch && distance > 10) stop(); // scrolling
+      else if (!drag.touch && distance > 5) this._startDrag();
+    };
+    const stop = () => {
+      clearTimeout(drag.timer);
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", cancel, true);
+      if (!drag.held) this._drag = null;
+    };
+    const up = (ev) => {
+      if (ev.pointerId !== drag.pointer) return;
+      stop();
+      if (drag.held) this._endDrag(drag.to);
+    };
+    const cancel = (ev) => {
+      if (ev.pointerId !== drag.pointer) return;
+      stop();
+      if (drag.held) this._endDrag(drag.from);
+    };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", cancel, true);
+    if (drag.touch) drag.timer = setTimeout(() => this._startDrag(), 350);
+  }
+
+  _startDrag() {
+    const drag = this._drag;
+    if (!drag.row.isConnected) return; // redrawn in the meantime
+    drag.held = true;
+    drag.rows = [...this._main.querySelectorAll(".row")];
+    drag.boxes = drag.rows.map((row) => row.getBoundingClientRect());
+    drag.from = drag.to = drag.rows.indexOf(drag.row);
+    drag.top = this._main.getBoundingClientRect().top;
+    drag.scroller = this._scroller();
+    drag.row.classList.add("held");
+    this._main.classList.add("sorting");
+    if (drag.touch) navigator.vibrate?.(15);
+    const scroll = () => {
+      if (this._drag !== drag || drag.done) return;
+      const edge = drag.y < 80 ? drag.y - 80 : drag.y > window.innerHeight - 100 ? drag.y - window.innerHeight + 100 : 0;
+      if (edge) {
+        drag.scroller.scrollTop += edge / 8;
+        this._moveDrag();
+      }
+      requestAnimationFrame(scroll);
+    };
+    requestAnimationFrame(scroll);
+    this._moveDrag();
+  }
+
+  _scroller() {
+    for (let el = this.el; el; el = el.assignedSlot || el.parentElement || el.getRootNode().host) {
+      if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
+    }
+    return document.scrollingElement;
+  }
+
+  _shiftRow(row, y) {
+    for (const el of row.children) el.style.transform = y ? `translateY(${y}px)` : "";
+  }
+
+  _moveDrag() {
+    const { boxes, rows, from, row, y, startY, top } = this._drag;
+    const box = boxes[from];
+    // How far the page has scrolled since the start counts as well.
+    const scrolled = top - this._main.getBoundingClientRect().top;
+    const min = boxes[0].top - box.top;
+    const max = boxes[boxes.length - 1].bottom - box.bottom;
+    const shift = Math.min(max, Math.max(min, y - startY + scrolled));
+    // A neighbour makes room once the dragged edge has passed its middle.
+    const passed = (b, i) => (i < from ? box.top : box.bottom) + shift > b.top + b.height / 2;
+    const to = (this._drag.to = boxes.filter((b, i) => i !== from && passed(b, i)).length);
+    rows.forEach((other, i) => {
+      if (i === from) return;
+      this._shiftRow(other, i > from && i <= to ? -box.height : i < from && i >= to ? box.height : 0);
+    });
+    this._shiftRow(row, shift);
+  }
+
+  _endDrag(to) {
+    const drag = this._drag;
+    const { boxes, rows, row, from } = drag;
+    drag.done = true;
+    this._ignoreClickUntil = Date.now() + 100;
+    // Let it slide into its place, then draw the new order.
+    const passed = boxes.slice(Math.min(from, to), Math.max(from, to) + 1).reduce((sum, b) => sum + b.height, 0) - boxes[from].height;
+    row.classList.add("settle");
+    this._shiftRow(row, to > from ? passed : -passed);
+    setTimeout(() => {
+      this._drag = null;
+      this._main.classList.remove("sorting");
+      row.classList.remove("held", "settle");
+      rows.forEach((r) => this._shiftRow(r, 0));
+      const ids = this._state.devices.map((d) => d.id);
+      const id = row.querySelector("[data-id]").dataset.id;
+      const at = ids.indexOf(id);
+      if (to === from || at < 0) this.update();
+      else {
+        ids.splice(to, 0, ids.splice(at, 1)[0]);
+        this._reorder(ids);
+      }
+    }, 150);
+  }
+
+  _reorder(ids) {
+    this._apply((state) => state.devices.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)), {
+      type: "optimum_watt/reorder_devices",
+      device_ids: ids,
+    });
   }
 
   _onClick(e) {
     this._pressedUntil = 0;
+    if (Date.now() < this._ignoreClickUntil) return; // the end of a drag
     // A tap next to the sheet closes it, dragging out of a field doesn't.
     if (e.target === this._dialog && this._pressedOn === this._dialog) {
       this._dialog.close();
@@ -1295,10 +1494,7 @@ class ModernView {
     const to = from + Number(dir);
     if (to < 0 || to >= ids.length) return;
     [ids[from], ids[to]] = [ids[to], ids[from]];
-    this._apply((state) => state.devices.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)), {
-      type: "optimum_watt/reorder_devices",
-      device_ids: ids,
-    });
+    this._reorder(ids);
   }
 
   _on_basis({ value }) {

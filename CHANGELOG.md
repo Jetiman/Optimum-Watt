@@ -8,6 +8,8 @@ Abschnitt hier erzeugt (siehe `.github/workflows/release.yml`).
 - Neu: Neues Design für die Seite und beide Karten, zum Ausprobieren unter „Einstellungen“ → „Neues Design ausprobieren“. Das bisherige bleibt Standard, zurück geht es jederzeit auf demselben Weg.
 - Geändert: Der Rahmen um die Seite in der Seitenleiste ist weg, die Geräte haben dadurch mehr Platz.
 - Behoben: Nach dem Update von v0.4.9 oder älter startete Optimum Watt unter Home Assistant 2026.12 nicht, der Eintrag in der Seitenleiste fehlte. Geräte und Einstellungen sind dabei nicht verloren gegangen.
+- Neu: Im neuen Design lassen sich Geräte durch Ziehen umsortieren, am Handy nach kurzem Gedrückthalten.
+- Geändert: Das neue Design ist kompakter, vor allem am Rechner. Als Karte im Dashboard ist sein Hintergrund durchsichtig.
 
 ## v0.6.0 – „Jetzt an für“, Störungsmeldung und Grenze für den Speicher
 

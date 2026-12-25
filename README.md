@@ -175,7 +175,8 @@ ganzflächig, ohne dass du dafür ein eigenes Dashboard anlegen musst.
 Unter **Einstellungen** in der Karte lässt sich ein neues, für das Handy
 gemachtes Design einschalten. Es zeigt die Geräte als Schaltplan: Ein Tipp
 auf das Schaltersymbol schaltet ein Gerät von Hand, ein Tipp auf das Gerät
-öffnet alle seine Einstellungen. Änderungen werden sofort gespeichert. Es
+öffnet alle seine Einstellungen. Die Reihenfolge änderst du durch Ziehen (am
+Handy erst gedrückt halten). Änderungen werden sofort gespeichert. Es
 gilt für beide Karten; ausschalten lässt es sich dort unter
 „Einstellungen" → „Neues Design".
 
