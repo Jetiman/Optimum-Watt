@@ -431,6 +431,8 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         self.cascade_stagger_s: int = DEFAULT_CASCADE_STAGGER_S
         # See CASCADE_MODE_PARALLEL / CASCADE_MODE_SEQUENTIAL above.
         self.cascade_mode: str = DEFAULT_CASCADE_MODE
+        # Which of the two designs both cards show.
+        self.new_design: bool = False
         self._power_last_seen: datetime | None = None
         self._production_last_seen: datetime | None = None
         self._storage_last_seen: datetime | None = None
@@ -459,6 +461,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         self.cascade_stagger_s = settings.get("cascade_stagger_s", DEFAULT_CASCADE_STAGGER_S)
         stored_mode = settings.get("cascade_mode", DEFAULT_CASCADE_MODE)
         self.cascade_mode = stored_mode if stored_mode in CASCADE_MODES else DEFAULT_CASCADE_MODE
+        self.new_design = settings.get("new_design") is True
 
         stored_auto = settings.get("auto_mode")
         self.auto_mode = (
@@ -691,6 +694,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
                     "max_discharge_w": self.max_discharge_w,
                     "cascade_stagger_s": self.cascade_stagger_s,
                     "cascade_mode": self.cascade_mode,
+                    "new_design": self.new_design,
                 },
             }
         )
@@ -832,6 +836,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
         max_discharge_w: int | None = None,
         cascade_stagger_s: int | None = None,
         cascade_mode: str | None = None,
+        new_design: bool | None = None,
     ) -> None:
         if sensor_timeout_s is not None:
             self.sensor_timeout_s = max(int(sensor_timeout_s), 0)
@@ -845,6 +850,8 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
             self.cascade_stagger_s = max(int(cascade_stagger_s), 1)
         if cascade_mode is not None and cascade_mode in CASCADE_MODES:
             self.cascade_mode = cascade_mode
+        if new_design is not None:
+            self.new_design = new_design
         await self._async_save_state()
         self._notify_and_reeval()
 
@@ -1498,6 +1505,7 @@ class OptimumWattCoordinator(DataUpdateCoordinator[None]):
             "max_discharge_w": self.max_discharge_w,
             "cascade_stagger_s": self.cascade_stagger_s,
             "cascade_mode": self.cascade_mode,
+            "new_design": self.new_design,
             "grid_charge_w": self.grid_charge_w,
             "pre_storage_grid_blocked": self.pre_storage_grid_blocked,
             "devices": [

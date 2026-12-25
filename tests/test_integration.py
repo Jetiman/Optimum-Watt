@@ -167,3 +167,17 @@ async def test_fault_entity(hass, hass_storage):
     state = hass.states.get(entity_id)
     assert state.state == "on"
     assert state.attributes["probleme"] == ["Sensor ohne Messwert: sensor.grid"]
+
+
+async def test_design_switch_is_off_until_chosen(hass, hass_storage, hass_ws_client):
+    entry, _ = await _setup(hass, hass_storage)
+    assert hass.data[DOMAIN][entry.entry_id].state_dict()["new_design"] is False
+    ws = await hass_ws_client(hass)
+    command = {"type": f"{DOMAIN}/set_settings", "entry_id": entry.entry_id}
+    await ws.send_json({"id": 1, **command, "new_design": True})
+    assert (await ws.receive_json())["result"]["new_design"] is True
+    # Saving something else leaves it alone, and so does a restart.
+    await ws.send_json({"id": 2, **command, "max_discharge_w": 50})
+    assert (await ws.receive_json())["result"]["new_design"] is True
+    await hass.config_entries.async_reload(entry.entry_id)
+    assert hass.data[DOMAIN][entry.entry_id].new_design is True

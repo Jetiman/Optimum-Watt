@@ -237,6 +237,7 @@ async def ws_set_auto_mode(hass, connection, msg):
         vol.Optional("max_discharge_w"): vol.Coerce(int),
         vol.Optional("cascade_stagger_s"): vol.Coerce(int),
         vol.Optional("cascade_mode"): vol.In(CASCADE_MODES),
+        vol.Optional("new_design"): bool,
     }
 )
 @websocket_api.require_admin
@@ -252,6 +253,7 @@ async def ws_set_settings(hass, connection, msg):
         max_discharge_w=msg.get("max_discharge_w"),
         cascade_stagger_s=msg.get("cascade_stagger_s"),
         cascade_mode=msg.get("cascade_mode"),
+        new_design=msg.get("new_design"),
     )
     connection.send_result(msg["id"], coordinator.state_dict())
 

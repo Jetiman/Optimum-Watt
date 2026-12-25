@@ -237,6 +237,1144 @@ function unsubscribeCard(card) {
   }
 }
 
+// -- New design -------------------------------------------------------------
+//
+// Switched on with the `new_design` setting. Both cards then hand their
+// rendering over to a ModernView, which draws into its own shadow root so
+// that neither the classic styles nor a dashboard theme get in the way.
+
+const OW_ICONS = {
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  next: '<path d="M9 5l7 7-7 7"/>',
+  up: '<path d="M6 14l6-6 6 6"/>',
+  down: '<path d="M6 10l6 6 6-6"/>',
+  minus: '<path d="M5 12h14"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  undo: '<path d="M9 4L4 9l5 5M4 9h10a5.500 5.500 0 0 1 0 11h-3"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4.500 6v.010M4.500 12v.010M4.500 18v.010"/>',
+  gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M5.600 18.400L7 17M17 7l1.400-1.400"/>',
+  battery: '<rect x="3" y="7" width="16" height="10" rx="2"/><path d="M22 11v2M7 10v4M11 10v4"/>',
+  grid: '<path d="M8 21L11 3h2l3 18M6 8h12M5 13h14"/>',
+};
+
+function owIcon(name, size = 24) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${OW_ICONS[name]}</svg>`;
+}
+
+const deNumber = (n, digits = 2) => n.toLocaleString("de-DE", { maximumFractionDigits: digits });
+
+function powerText(watts) {
+  if (watts === null || watts === undefined || Number.isNaN(watts)) return "–";
+  return Math.abs(watts) >= 1000 ? `${(watts / 1000).toFixed(2).replace(".", ",")} kW` : `${Math.round(watts)} W`;
+}
+
+function minutesText(min) {
+  if (min < 60) return `${deNumber(min)} min`;
+  const rest = Math.round(min % 60);
+  return `${Math.floor(min / 60)} h${rest ? ` ${rest} min` : ""}`;
+}
+
+const MODE_LABELS = [["auto", "Auto"], ["on", "An"], ["off", "Aus"], ["disabled", "Nicht regeln"]];
+const modeLabel = (mode) => MODE_LABELS.find(([m]) => m === mode)?.[1] ?? mode;
+const DAY_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+const DAY_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+
+function daysText(days) {
+  const d = [...days].sort((a, b) => a - b);
+  if (d.length === 7) return "jeden Tag";
+  if (d.length > 2 && d[d.length - 1] - d[0] === d.length - 1) return `${DAY_SHORT[d[0]]} bis ${DAY_SHORT[d[d.length - 1]]}`;
+  return d.map((i) => DAY_SHORT[i]).join(", ");
+}
+
+const BASIS_CHOICES = [
+  { value: "surplus", name: "Überschuss", help: "Genug Strom geht ins Netz.", needs: null },
+  { value: "surplus_pre_storage", name: "Überschuss vor dem Speicher", help: "Genug Strom ist übrig, noch bevor der Speicher lädt.", needs: "has_storage_entity" },
+  { value: "production", name: "PV-Produktion", help: "Die Anlage liefert genug, egal was das Haus braucht.", needs: "has_pv_production_entity" },
+];
+
+// Values changed with − / + or by typing. `factor` converts the shown unit
+// to the stored one, `presets` are the stops of − / +, `zeroOff` shows 0 as
+// "Aus".
+const powerStep = (v) => (v < 100 ? 10 : v < 1000 ? 50 : 100);
+const DEVICE_FIELDS = {
+  power_w: { name: "Leistung", help: "So viel muss übrig sein", unit: "W", min: 1, max: 100000, step: powerStep },
+  on_delay_s: { name: "Einschalten nach", help: "So lange muss es reichen", unit: "min", factor: 60, max: 1440, step: () => 1 },
+  off_delay_s: { name: "Ausschalten nach", help: "So lange darf es fehlen", unit: "min", factor: 60, max: 1440, step: () => 1 },
+  min_soc_percent: { name: "Speicher mindestens", help: "Geht schon genug ins Netz, zählt das nicht", unit: "%", max: 100, step: () => 5, zeroOff: true },
+  hysteresis_w: { name: "Spielraum", help: "So viel darf fehlen, bevor das Ausschalten beginnt", unit: "W", max: 100000, step: powerStep, zeroOff: true },
+  min_runtime_s: { name: "Am Tag", help: "So lange soll es jeden Tag laufen", unit: "min", factor: 60, max: 1440, step: () => 15, zeroOff: true },
+  min_on_duration_s: { name: "Am Stück", help: "So lange bleibt es an, auch wenn die Sonne weg ist", unit: "min", factor: 60, max: 1440, step: () => 5, zeroOff: true },
+};
+const SETTING_FIELDS = {
+  cascade_stagger_s: { name: "Zeit zwischen Schaltungen", help: "Pause zwischen zwei Geräten", unit: "s", min: 1, max: 3600, presets: [1, 5, 10, 15, 20, 30, 45, 60, 120] },
+  sensor_timeout_s: { name: "Sensor-Timeout", help: "Meldet der Einspeise-Sensor so lange nichts, geht alles aus", unit: "min", factor: 60, max: 1440, presets: [0, 5, 10, 15, 30, 60, 120], zeroOff: true },
+  max_discharge_w: { name: "Max. Entladung", help: "Mehr dürfen Geräte nicht aus dem Speicher ziehen", unit: "W", max: 100000, presets: [0, 50, 100, 200, 300, 500, 1000, 2000], zeroOff: true, needs: "has_storage_entity" },
+  max_grid_charge_w: { name: "Max. Netz-Ladung", help: "Lädt der Speicher mit mehr aus dem Netz, zählt das nicht als Überschuss", unit: "W", max: 100000, presets: [0, 50, 100, 200, 300, 500, 1000, 2000], zeroOff: true, needs: "has_storage_entity" },
+};
+
+function fieldText(field, stored) {
+  const value = stored / (field.factor || 1);
+  if (field.zeroOff && !value) return "Aus";
+  if (field.unit === "min") return minutesText(value);
+  return `${deNumber(value)} ${field.unit}`;
+}
+
+function steppedValue(field, stored, dir) {
+  const factor = field.factor || 1;
+  const min = field.min || 0;
+  const value = stored / factor;
+  let next;
+  if (field.presets) {
+    next = dir > 0 ? field.presets.find((p) => p > value) : [...field.presets].reverse().find((p) => p < value);
+    if (next === undefined) next = value;
+  } else {
+    const step = field.step(dir > 0 ? value : value - 0.001);
+    next = dir > 0 ? (Math.floor(value / step + 1e-6) + 1) * step : (Math.ceil(value / step - 1e-6) - 1) * step;
+  }
+  return Math.round(Math.min(field.max, Math.max(min, next)) * factor);
+}
+
+// One short line on what a device is doing, and how to draw its switch.
+function deviceStatus(device, autoMode) {
+  const counting = autoMode && device.remaining_seconds !== null && device.remaining_seconds !== undefined;
+  const countdown = counting ? `geht in ${fmtSeconds(device.remaining_seconds)} ${device.active ? "aus" : "an"}` : "";
+  const soon = counting && !device.active;
+  let text;
+  if (device.switch_unreachable) return { text: "Schalter nicht erreichbar", soon: false, bad: true };
+  if (device.boost_until) text = `an ${boostEndText(device)}`;
+  else if (device.schedule_active && device.mode_effective !== "auto") {
+    text = { on: "Schaltzeit: an", off: "Schaltzeit: aus", disabled: "Schaltzeit: nicht geregelt" }[device.mode_effective];
+  } else if (!device.schedule_active && device.mode === "disabled") text = "nicht geregelt";
+  else if (!device.schedule_active && device.mode === "on") text = "von Hand an";
+  else if (!device.schedule_active && device.mode === "off") text = "von Hand aus";
+  else if (!autoMode) text = device.active ? "läuft, Automatik ist aus" : "Automatik ist aus";
+  else if (device.active) text = countdown || (device.catchup_active ? "läuft für die Mindestlaufzeit" : "läuft");
+  else {
+    const r = device.wait_reason;
+    text =
+      {
+        power: () => `${powerText(r.missing_w)} fehlen`,
+        soc: () => `wartet auf Speicher: ${r.soc === null || r.soc === undefined ? "–" : Math.floor(r.soc)} von ${Math.round(r.required)} %`,
+        grid_charging: () => "Speicher lädt aus dem Netz",
+        no_reading: () => "kein Messwert vom Sensor",
+        stagger: () => "gleich dran",
+        new_reading: () => "gleich dran",
+      }[r?.code]?.() || countdown || "aus";
+  }
+  return { text, soon, bad: false };
+}
+
+// The entity picker is loaded lazily by Home Assistant; asking for the
+// editor of a built-in card pulls it in.
+let entityPickerLoading = null;
+function loadEntityPicker() {
+  if (customElements.get("ha-entity-picker")) return Promise.resolve();
+  entityPickerLoading ??= (async () => {
+    const helpers = await window.loadCardHelpers?.();
+    const card = await helpers?.createCardElement({ type: "entities", entities: [] });
+    await card?.constructor?.getConfigElement?.();
+  })().catch(() => {});
+  return entityPickerLoading;
+}
+
+const MODERN_CSS = `
+:host { display: block; }
+[hidden] { display: none !important; }
+.ow { --page: #F2F4F6; --card: #fff; --ink: #1B1F23; --soft: #5A636C; --off: #89939C; --act: #0A6EAA; --tint: #DCEBF5; --lit: #FFE2A0; --lit-soft: #5A5340; --live: #B87300; --dead: #B4BDC5; --red: #B3261E; --red-bg: #FBE9E7; color: var(--ink); font-family: var(--ha-font-family-body, Roboto, system-ui, sans-serif); font-size: 16px; line-height: 1.3; -webkit-text-size-adjust: 100%; }
+.ow.dark { --page: #111417; --card: #1D2226; --ink: #ECEFF1; --soft: #A5AFB8; --off: #5E6972; --act: #6DBBEA; --tint: #22384A; --lit: #4B3A12; --lit-soft: #CFC29A; --live: #FFC64D; --dead: #48535C; --red: #FFB4AB; --red-bg: #40211E; color-scheme: dark; }
+.ow *, .ow { box-sizing: border-box; }
+h1, p { margin: 0; }
+h1 { font-weight: 500; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button:disabled { opacity: 0.35; cursor: default; }
+:focus-visible { outline: 3px solid var(--act); outline-offset: 2px; }
+svg { flex: none; display: block; }
+.app { background: var(--page); border-radius: 20px; display: flex; flex-direction: column; }
+.app.panel { border-radius: 0; min-height: 100vh; min-height: 100dvh; }
+.main { flex: 1; width: 100%; max-width: 680px; margin: 0 auto; padding: 0 16px 16px; }
+.head { display: flex; align-items: center; gap: 4px; min-height: 64px; padding: 8px 0; }
+.head h1 { flex: 1; min-width: 0; font-size: 24px; line-height: 1.2; overflow-wrap: break-word; }
+.head .side { font-size: 15px; color: var(--soft); margin-right: 8px; white-space: nowrap; }
+.compact .head { flex-wrap: wrap; }
+.compact .head h1 { font-size: 20px; min-width: min-content; max-width: 100%; }
+.icon { width: 48px; height: 48px; display: grid; place-items: center; flex: none; }
+.head .icon:first-child { margin-left: -12px; }
+.switch { display: flex; align-items: center; gap: 8px; min-height: 48px; font-size: 15px; flex: none; }
+.knob { position: relative; width: 52px; height: 32px; border-radius: 16px; background: var(--off); flex: none; }
+.knob::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fff; }
+.switch[aria-checked="true"] .knob { background: var(--act); }
+.switch[aria-checked="true"] .knob::after { left: 24px; }
+.alert { padding: 12px 16px; margin-bottom: 12px; border-radius: 16px; background: var(--red-bg); color: var(--red); font-size: 15px; line-height: 1.4; }
+.values { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; padding: 14px 8px; border-radius: 20px; background: var(--card); }
+.values div { display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 14px; }
+.values b { font-size: 20px; font-weight: 500; line-height: 1.3; }
+.wire { height: 12px; width: 4px; margin-left: 18px; background: var(--live); }
+.wire.start { border-radius: 2px 2px 0 0; }
+.row { display: flex; align-items: center; min-height: 92px; position: relative; padding: 6px 0; }
+.row::before { content: ""; position: absolute; left: 18px; top: 0; bottom: -1px; width: 4px; background: var(--live); }
+.row.last::before { bottom: calc(50% + 13px); }
+.lever { width: 104px; height: 72px; flex: none; display: grid; place-items: center; position: relative; }
+.tile { flex: 1; min-width: 0; min-height: 76px; display: flex; align-items: center; border-radius: 20px; background: var(--card); }
+.tile.on { background: var(--lit); }
+.tile.bad { background: var(--red-bg); }
+.info { flex: 1; min-width: 0; min-height: 76px; display: flex; align-items: center; gap: 8px; padding: 8px 14px 8px 16px; text-align: left; font-size: 15px; border-radius: 20px; }
+.info > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.info b { display: block; font-size: 18px; font-weight: 500; line-height: 1.25; }
+.info .extra { display: block; color: var(--soft); }
+.tile.on .extra { color: var(--lit-soft); }
+.tile.bad .state { color: var(--red); }
+.info .watt { font-size: 16px; font-weight: 500; white-space: nowrap; }
+.undo { width: 58px; height: 56px; margin-right: 10px; border-radius: 16px; font-weight: 500; font-size: 14px; line-height: 1.2; background: var(--tint); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; flex: none; }
+.note { font-size: 14px; line-height: 1.4; color: var(--soft); }
+.big { width: 100%; min-height: 56px; border-radius: 28px; font-size: 17px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.big.soft { background: var(--tint); }
+.big.go { background: var(--act); color: var(--card); }
+.big.del { background: var(--red-bg); color: var(--red); }
+.nav { position: sticky; bottom: 0; z-index: 1; background: var(--card); border-radius: 0 0 20px 20px; padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px)); }
+.panel .nav { border-radius: 0; }
+.nav > div { display: grid; grid-template-columns: 1fr 1fr; max-width: 680px; margin: 0 auto; }
+.nav button { min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 14px; color: var(--soft); }
+.nav [aria-current="page"] { color: var(--act); font-weight: 500; }
+.group { background: var(--card); border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 16px; margin-bottom: 12px; }
+.field { display: flex; align-items: center; gap: 12px; }
+.label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+p.name, .name { font-size: 17px; font-weight: 500; line-height: 1.25; }
+.help { font-size: 14px; line-height: 1.35; color: var(--soft); }
+.text { font-size: 15px; line-height: 1.4; color: var(--soft); }
+.stepper { display: flex; align-items: center; gap: 4px; flex: none; }
+.stepper button { border-radius: 24px; }
+.stepper .icon { background: var(--tint); border-radius: 50%; }
+.stepper .value { min-width: 82px; min-height: 48px; padding: 0 4px; font-size: 19px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stepper label { width: 82px; display: flex; align-items: center; justify-content: center; gap: 4px; font-weight: 600; }
+.stepper input { width: 54px; height: 48px; border: 0; border-radius: 12px; background: var(--page); color: inherit; font: inherit; font-size: 18px; text-align: center; padding: 0; appearance: textfield; -moz-appearance: textfield; }
+.stepper input::-webkit-inner-spin-button { display: none; }
+.seg { display: grid; gap: 8px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.seg.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.seg.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.seg.days { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.pick { min-height: 52px; padding: 0 6px; border-radius: 26px; background: var(--page); font-weight: 500; line-height: 1.15; }
+.days .pick { padding: 0; border-radius: 16px; }
+.pick[aria-pressed="true"] { background: var(--act); color: var(--card); }
+.more { border-top: 1px solid var(--dead); display: flex; flex-direction: column; }
+.more button { min-height: 64px; display: flex; align-items: center; gap: 12px; text-align: left; border-bottom: 1px solid var(--page); }
+.options { display: flex; flex-direction: column; gap: 8px; }
+.option { min-height: 68px; display: flex; align-items: center; gap: 12px; text-align: left; padding: 8px 16px; border-radius: 16px; background: var(--page); }
+.option[aria-checked="true"] { background: var(--tint); }
+.option .tick { color: var(--act); visibility: hidden; }
+.option[aria-checked="true"] .tick { visibility: visible; }
+.input { display: block; width: 100%; height: 56px; border: 0; border-radius: 16px; background: var(--page); color: var(--ink); font: inherit; font-size: 19px; padding: 0 16px; }
+.input::placeholder { color: var(--soft); opacity: 1; }
+.stack { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.line { height: 1px; background: var(--dead); }
+code { user-select: all; -webkit-user-select: all; font: inherit; }
+dialog { position: fixed; inset: auto 0 0 0; width: 100%; max-width: 560px; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); margin: 0 auto; padding: 0; border: 0; border-radius: 28px 28px 0 0; background: var(--card); overflow: hidden; }
+dialog[open] { display: flex; }
+dialog::backdrop { background: rgba(10, 16, 22, 0.55); }
+.sheet { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 16px; }
+.sheet > * { flex: none; }
+.sheet .head { min-height: 0; padding: 0; }
+.sheet .head h1 { font-size: 22px; }
+.sheet .head p { font-size: 15px; color: var(--soft); margin-top: 2px; }
+.sheet .head .icon:last-child { margin-right: -8px; }
+.toast { padding: 12px 16px; border-radius: 16px; background: var(--red-bg); color: var(--red); font-size: 15px; margin: 0 16px 12px; position: sticky; bottom: 12px; z-index: 1; }
+.app:not(.compact) .toast { bottom: 88px; }
+.sheet .toast { margin: 0; bottom: 0; }
+@media (min-width: 700px) { dialog { inset: 0; margin: auto; height: fit-content; border-radius: 28px; } }
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] { animation: ow-in 0.18s ease-out; }
+  @keyframes ow-in { from { transform: translateY(24px); opacity: 0; } }
+}
+`;
+
+const DESIGN_HINT_KEY = "optimum_watt_new_design";
+const SAVE_DELAY_MS = 600;
+
+// The last known design, so a page load doesn't flash the other one first.
+function designHint() {
+  try {
+    return localStorage.getItem(DESIGN_HINT_KEY) === "1";
+  } catch (err) {
+    return false;
+  }
+}
+
+function rememberDesign(modern) {
+  try {
+    localStorage.setItem(DESIGN_HINT_KEY, modern ? "1" : "0");
+  } catch (err) {
+    // Private mode: only the first moment of a page load looks different.
+  }
+}
+
+/**
+ * Show the design chosen in the settings on a card. Returns whether it's the
+ * new one, in which case the classic rendering has nothing left to do.
+ */
+function applyDesign(card, modern, classicEl, compact) {
+  if (modern && !card._modern) {
+    card._modern = new ModernView(card, compact);
+    card.appendChild(card._modern.el);
+  } else if (!modern && card._modern) {
+    card._modern.close();
+    card._modern.el.remove();
+    card._modern = null;
+  }
+  classicEl.style.display = modern ? "none" : "";
+  card._onDesign?.(modern);
+  card._modern?.update();
+  return modern;
+}
+
+class ModernView {
+  constructor(host, compact) {
+    this._host = host;
+    this._compact = compact;
+    this._tab = "devices";
+    this._sheet = null; // {id, page}: the open device and its sub-page
+    this._pending = {}; // unsaved changes: {settings | device id: {key: value}}
+    this._typing = null; // field currently edited as a number
+    this._error = "";
+    this._pressedUntil = 0;
+    this.el = document.createElement("div");
+    const root = (this._root = this.el.attachShadow({ mode: "open" }));
+    root.innerHTML = `<style>${MODERN_CSS}</style>
+      <div class="ow app"><div class="main"></div><div class="toast" role="alert" hidden></div><div class="nav" hidden></div></div>
+      <dialog class="ow"><div class="sheet"></div></dialog>`;
+    this._app = root.querySelector(".app");
+    this._app.classList.toggle("compact", compact);
+    this._main = root.querySelector(".main");
+    this._nav = root.querySelector(".nav");
+    this._toast = root.querySelector(".toast");
+    this._dialog = root.querySelector("dialog");
+    this._sheetEl = root.querySelector(".sheet");
+    root.addEventListener("click", (e) => this._onClick(e));
+    root.addEventListener("change", (e) => this._onChange(e));
+    root.addEventListener("input", (e) => this._onInput(e));
+    root.addEventListener("pointerdown", (e) => this._onPress(e));
+    root.addEventListener("focusout", (e) => {
+      if (e.target.dataset?.number) this._commitNumber(e.target);
+      // Catch up on what was held back while typing. Not right away: the
+      // field still has the focus while it is losing it.
+      setTimeout(() => this.update());
+    });
+    root.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.target.localName !== "input") return;
+      if (e.target.dataset.hours) this._on_boostcustom();
+      e.target.blur();
+    });
+    this._dialog.addEventListener("close", () => this._closed());
+  }
+
+  // -- Data ---------------------------------------------------------------
+
+  get _state() {
+    return this._host._latestState;
+  }
+
+  get _hass() {
+    return this._host._hass;
+  }
+
+  /** All devices, with changes that are still being saved applied. */
+  get _devices() {
+    return (this._state?.devices || []).map((d) => ({ ...d, ...this._pending[d.id] }));
+  }
+
+  get _device() {
+    return this._devices.find((d) => d.id === this._sheet?.id);
+  }
+
+  get _settings() {
+    return { ...this._state, ...this._pending.settings };
+  }
+
+  async _send(payload) {
+    try {
+      const state = await this._hass.connection.sendMessagePromise({ entry_id: this._host._entryId, ...payload });
+      if (state?.devices) this._host._latestState = state;
+      return true;
+    } catch (err) {
+      this._showError(
+        err?.code === "unauthorized"
+          ? "Das dürfen nur Administratoren ändern."
+          : `Das hat nicht geklappt: ${err?.message || "keine Verbindung"}`
+      );
+      return false;
+    }
+  }
+
+  /** Show a change right away and take it back if it is refused. */
+  async _apply(change, payload) {
+    const before = structuredClone(this._state);
+    change(this._state);
+    this.update();
+    if (!(await this._send(payload))) this._host._latestState = before;
+    this.update();
+  }
+
+  /** Remember a changed value and save it once the user pauses. */
+  _change(scope, fields) {
+    this._pending[scope] = { ...this._pending[scope], ...fields };
+    clearTimeout(this._saveTimer);
+    this._saveTimer = setTimeout(() => this._save(), SAVE_DELAY_MS);
+    this.update();
+  }
+
+  async _save() {
+    clearTimeout(this._saveTimer);
+    const jobs = Object.entries(this._pending).map(async ([scope, fields]) => {
+      await this._send(
+        scope === "settings"
+          ? { type: "optimum_watt/set_settings", ...fields }
+          : { type: "optimum_watt/update_device", device_id: scope, ...fields }
+      );
+      // Saved or rejected: from here on the reported state counts again,
+      // except for values changed once more in the meantime.
+      const now = this._pending[scope];
+      for (const key of Object.keys(fields)) if (now && now[key] === fields[key]) delete now[key];
+      if (now && !Object.keys(now).length) delete this._pending[scope];
+    });
+    await Promise.all(jobs);
+    this.update();
+  }
+
+  _showError(text) {
+    this._error = text;
+    clearTimeout(this._errorTimer);
+    this._errorTimer = setTimeout(() => {
+      this._error = "";
+      this.update();
+    }, 6000);
+    this.update();
+  }
+
+  /** Shown instead of the devices, e.g. when there is no instance. */
+  showMessage(text) {
+    this._message = text;
+    this.update();
+  }
+
+  close() {
+    this._save();
+    if (this._dialog.open) this._dialog.close();
+  }
+
+  // -- Rendering ----------------------------------------------------------
+
+  update() {
+    if (Date.now() < this._pressedUntil) {
+      this._updateLater = true;
+      return;
+    }
+    const dark = !!this._hass?.themes?.darkMode;
+    this._app.classList.toggle("dark", dark);
+    this._dialog.classList.toggle("dark", dark);
+    this._app.classList.toggle("panel", !!this._host._openMenu);
+    const inSheet = this._dialog.open;
+    this._toast.hidden = !this._error || inSheet;
+    this._toast.textContent = this._error;
+    // Never replace a field the user is typing in.
+    if (!this._isTyping(this._main)) this._setHtml(this._main, this._mainHtml());
+    this._nav.hidden = this._compact || !this._state;
+    if (!this._nav.hidden) this._setHtml(this._nav, this._navHtml());
+    if (inSheet) this._updateSheet();
+  }
+
+  _isTyping(container) {
+    const active = this._root.activeElement;
+    return !!active && container.contains(active) && (active.localName === "input" || active.localName === "ha-entity-picker");
+  }
+
+  /** Replace the content if it changed, keeping focus on the same control. */
+  _setHtml(el, html) {
+    if (el._html === html) return false;
+    const active = this._root.activeElement;
+    const focusKey = active && el.contains(active) ? active.dataset.k : null;
+    el.innerHTML = html;
+    el._html = html;
+    if (focusKey) el.querySelector(`[data-k="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+    return true;
+  }
+
+  /** A button; `action` runs _on_<action> with the button's data. */
+  _button(action, content, { cls = "", data = {}, attrs = "" } = {}) {
+    const key = [action, ...Object.values(data)].join(":");
+    const extra = Object.entries(data).map(([k, v]) => ` data-${k}="${escapeHtml(v)}"`).join("");
+    return `<button type="button" class="${cls}" data-a="${action}" data-k="${escapeHtml(key)}"${extra} ${attrs}>${content}</button>`;
+  }
+
+  _iconButton(action, icon, label, options = {}) {
+    return this._button(action, owIcon(icon, options.size), {
+      ...options,
+      cls: "icon",
+      attrs: `aria-label="${escapeHtml(label)}" ${options.attrs || ""}`,
+    });
+  }
+
+  _stepper(scope, key, fields, stored) {
+    const field = fields[key];
+    const factor = field.factor || 1;
+    const label = escapeHtml(field.name);
+    const data = { scope, key };
+    const typing = this._typing === `${scope}:${key}`;
+    return `<div class="stepper">
+      ${this._iconButton("step", "minus", `${field.name} verringern`, { data: { ...data, dir: -1 }, attrs: stored <= (field.min || 0) * factor ? "disabled" : "" })}
+      ${typing
+        ? `<label><input type="number" inputmode="decimal" step="any" min="${field.min || 0}" max="${field.max}" value="${stored / factor}" data-number="1" data-scope="${escapeHtml(scope)}" data-key="${key}" aria-label="${label}">${field.unit}</label>`
+        : this._button("type", fieldText(field, stored), { cls: "value", data, attrs: `aria-label="${label}: ${fieldText(field, stored)}. Zahl eingeben"` })}
+      ${this._iconButton("step", "plus", `${field.name} erhöhen`, { data: { ...data, dir: 1 }, attrs: stored >= field.max * factor ? "disabled" : "" })}
+    </div>`;
+  }
+
+  _fieldRow(scope, key, fields, stored, help) {
+    return `<div class="field"><div class="label"><span class="name">${fields[key].name}</span><span class="help">${help || fields[key].help}</span></div>${this._stepper(scope, key, fields, stored)}</div>`;
+  }
+
+  _deviceField(device, key, help) {
+    return this._fieldRow(device.id, key, DEVICE_FIELDS, device[key] || 0, help);
+  }
+
+  _choices(action, choices, selected, cls = "") {
+    return `<div class="seg ${cls}">${choices
+      .map(([value, label, long]) =>
+        this._button(action, label, {
+          cls: "pick",
+          data: { value },
+          attrs: `${selected === undefined ? "" : `aria-pressed="${[].concat(selected).includes(value)}"`} ${long ? `aria-label="${long}"` : ""}`,
+        })
+      )
+      .join("")}</div>`;
+  }
+
+  _switch(action, on, label, attrs = "") {
+    return this._button(action, `<span class="knob"></span>${label ? `<span>${label}</span>` : ""}`, {
+      cls: "switch",
+      attrs: `role="switch" aria-checked="${!!on}" ${attrs}`,
+    });
+  }
+
+  _navHtml() {
+    const tab = (name, icon, label) =>
+      this._button("tab", `${owIcon(icon)}${label}`, { data: { tab: name }, attrs: this._tab === name ? 'aria-current="page"' : "" });
+    return `<div>${tab("devices", "list", "Geräte")}${tab("settings", "gear", "Einstellungen")}</div>`;
+  }
+
+  _mainHtml() {
+    const state = this._state;
+    const config = this._host._config || {};
+    const menu = this._host._openMenu ? this._iconButton("menu", "menu", "Menü") : "";
+    if (!state) {
+      return `<div class="head">${menu}<h1>${escapeHtml(config.title ?? "Optimum Watt")}</h1></div><p class="text">${escapeHtml(this._message || "Verbinde …")}</p>`;
+    }
+    if (this._tab === "settings") return `<div class="head">${menu}<h1>Einstellungen</h1></div>${this._settingsHtml()}`;
+
+    const controls = !this._compact || config.show_controls !== false;
+    const showAuto = !this._compact || config.show_auto_switch !== false;
+    const side = this._compact && config.show_surplus ? `<span class="side">${this._surplusText(state).join(" ")}</span>` : "";
+    const auto = showAuto
+      ? this._switch("auto", state.auto_mode, state.auto_mode ? "Auto" : "Aus", `aria-label="Automatik" ${controls ? "" : "disabled"}`)
+      : "";
+    const devices = this._devices;
+    return `<div class="head">${menu}<h1>${escapeHtml(config.title ?? "Optimum Watt")}</h1>${side}${auto}</div>
+      ${this._alertHtml(state)}
+      ${this._compact ? "" : this._valuesHtml(state)}
+      ${devices.length ? `<div class="wire ${this._compact ? "start" : ""}"></div>` : ""}
+      ${devices.map((d, i) => this._rowHtml(d, i === devices.length - 1, controls)).join("")}
+      ${devices.length ? "" : '<p class="text" style="padding: 16px 4px">Noch keine Geräte. Lege dein erstes Gerät an.</p>'}
+      ${this._compact ? "" : `<div style="padding: 12px 0 0 ${devices.length ? 104 : 0}px">${this._button("add", `${owIcon("plus")}Gerät hinzufügen`, { cls: "big soft" })}</div>
+      ${devices.length > 1 ? '<p class="note" style="margin: 12px 4px 0">Wer weiter oben hängt, kommt zuerst dran.</p>' : ""}`}`;
+  }
+
+  _surplusText(state) {
+    const w = state.surplus_w;
+    if (w === null || w === undefined) return ["–", "kein Messwert"];
+    return [powerText(Math.abs(w)), w <= -1 ? "aus dem Netz" : "übrig"];
+  }
+
+  _alertHtml(state) {
+    let text = "";
+    if (state.sensor_stale) {
+      text = `Seit über ${minutesText(state.sensor_timeout_s / 60)} kommt kein neuer Wert von einem Leistungs-Sensor. Zur Sicherheit gehen die Geräte nacheinander aus.`;
+    } else if (state.evaluate_age_s > 45) {
+      text = `Die Regelung reagiert seit ${Math.round(state.evaluate_age_s)} s nicht mehr. Hält das an, lade Optimum Watt unter „Geräte & Dienste“ neu.`;
+    }
+    return text ? `<p class="alert" role="alert">${escapeHtml(text)}</p>` : "";
+  }
+
+  _valuesHtml(state) {
+    const item = (icon, color, value, label) => `<div><span style="color: var(--${color})">${owIcon(icon)}</span><b>${value}</b>${label}</div>`;
+    const items = [];
+    if (state.has_pv_production_entity) items.push(item("sun", "live", powerText(state.production_w), "Sonne"));
+    if (state.has_storage_entity || state.has_storage_soc_entity) {
+      const w = state.storage_w;
+      const doing = w > 20 ? "lädt" : w < -20 ? "entlädt" : "";
+      const soc = state.storage_soc;
+      const power = w === null || w === undefined ? "–" : powerText(Math.abs(w));
+      if (state.has_storage_soc_entity) {
+        items.push(item("battery", "act", soc === null || soc === undefined ? "–" : `${Math.floor(soc)} %`, doing ? `${doing} ${power}` : "Speicher"));
+      } else items.push(item("battery", "act", power, `Speicher ${doing}`));
+    }
+    items.push(item("grid", "ink", ...this._surplusText(state)));
+    return `<div class="values">${items.join("")}</div>`;
+  }
+
+  _readingText(entityId, reading) {
+    const stateObj = this._hass.states[entityId];
+    const raw = stateObj ? stateObj.state : reading?.state;
+    if (raw === undefined || raw === null || raw === "unavailable" || raw === "unknown") return "–";
+    if (stateObj && this._hass.formatEntityState) return this._hass.formatEntityState(stateObj);
+    const unit = stateObj ? stateObj.attributes.unit_of_measurement : reading?.unit;
+    return `${raw}${unit ? ` ${unit}` : ""}`;
+  }
+
+  _rowHtml(device, last, controls) {
+    const { text, soon, bad } = deviceStatus(device, this._state.auto_mode);
+    const on = device.active;
+    const wire = on ? "var(--live)" : "var(--dead)";
+    const lever = `<svg width="104" height="60" viewBox="0 0 104 60" fill="none" stroke-width="4" stroke-linecap="round" aria-hidden="true">
+      <path d="M20 15Q20 30 35 30H46" stroke="var(--live)"/><path d="M78 30H104" stroke="${wire}"/>
+      <path d="${on ? "M46 30H78" : "M46 30L74 8"}" stroke="${on || soon ? "var(--live)" : "var(--dead)"}" ${soon ? 'stroke-dasharray="3 8"' : ""}/>
+      <circle cx="46" cy="30" r="6" fill="var(--live)"/><circle cx="78" cy="30" r="6" fill="${wire}"/></svg>`;
+    const byHand = !!device.boost_until || device.mode === "on" || device.mode === "off";
+    // A schedule outranks the mode, and "Nicht regeln" means hands off: in
+    // both cases a tap on the switch explains instead of doing nothing.
+    const locked = !device.boost_until && (device.schedule_active || device.mode === "disabled");
+    const extra = (device.info_readings || []).map((r) => this._readingText(r.entity_id, r));
+    if (device.min_runtime_s && !this._compact) {
+      const ran = `heute ${minutesText(Math.floor(device.runtime_today_s / 60))} von ${minutesText(device.min_runtime_s / 60)}`;
+      extra.push(ran.replace(/ /g, "\u00a0"));
+    }
+    let watt = this._compact ? "" : powerText(device.power_w);
+    if (this._compact && this._host._config?.show_power) {
+      const reading = (device.info_readings || []).find((r) => ["W", "kW"].includes(r.unit) && Number.isFinite(parseFloat(r.state)));
+      if (reading) watt = this._readingText(reading.entity_id, reading);
+    }
+    const info = `<span><b>${escapeHtml(device.name)}</b><span class="state">${escapeHtml(text)}</span>${
+      extra.length && !this._compact ? `<span class="extra">${escapeHtml(extra.join(", "))}</span>` : ""
+    }</span>${watt && !(byHand && controls) ? `<span class="watt">${escapeHtml(watt)}</span>` : ""}`;
+    const data = { id: device.id };
+    return `<div class="row ${last ? "last" : ""}">
+      ${controls
+        ? this._button(locked ? "open" : "toggle", lever, { cls: "lever", data: { ...data, part: "lever" }, attrs: `aria-pressed="${on}" aria-label="${escapeHtml(device.name)} ${locked ? "öffnen" : on ? "ausschalten" : "einschalten"}"` })
+        : `<span class="lever">${lever}</span>`}
+      <div class="tile ${bad ? "bad" : on ? "on" : ""}">
+        ${controls ? this._button("open", info, { cls: "info", data }) : `<div class="info">${info}</div>`}
+        ${byHand && controls ? this._button("release", `${owIcon("undo", 20)}Auto`, { cls: "undo", data, attrs: `aria-label="${escapeHtml(device.name)} zurück auf Automatik"` }) : ""}
+      </div></div>`;
+  }
+
+  _settingsHtml() {
+    const s = this._settings;
+    const mode = s.cascade_mode === "sequential" ? "sequential" : "parallel";
+    const version = [s.version && `v${s.version}`, s.build && `build ${s.build}`].filter(Boolean).join(" · ");
+    return `<div class="group"><span class="name">Verzögerungen</span>
+        ${this._choices("cascade", [["parallel", "Parallel"], ["sequential", "Nacheinander"]], mode, "two")}
+        <p class="help">${mode === "parallel" ? "Mehrere Geräte können gleichzeitig warten. Geschaltet wird trotzdem eins nach dem anderen." : "Ein Gerät wartet erst, wenn die davor eingerechnet sind."}</p></div>
+      <div class="group">${Object.keys(SETTING_FIELDS)
+        .filter((key) => !SETTING_FIELDS[key].needs || s[SETTING_FIELDS[key].needs])
+        .map((key) => this._fieldRow("settings", key, SETTING_FIELDS, s[key] || 0))
+        .join("")}</div>
+      <div class="group"><div class="field"><div class="label"><span class="name">Neues Design</span><span class="help">Ausschalten bringt das bisherige Aussehen zurück</span></div>${this._switch("design", true, "", 'aria-label="Neues Design"')}</div></div>
+      <p class="note" style="padding: 0 4px">${version ? `Optimum Watt ${escapeHtml(version)}` : ""}</p>`;
+  }
+
+  // -- Sheet: one device and its sub-pages ----------------------------------
+
+  _openSheet(id, page = "main") {
+    this._sheet = { id, page };
+    this._typing = null;
+    this._confirmDelete = false;
+    this._customBoost = false;
+    this._sheetEl._html = null;
+    if (!this._dialog.open) this._dialog.showModal();
+    this._updateSheet();
+    this._sheetEl.scrollTop = 0;
+  }
+
+  _closed() {
+    this._sheet = null;
+    this._typing = null;
+    this._save();
+  }
+
+  _updateSheet() {
+    const { page } = this._sheet;
+    const device = this._device;
+    if (page !== "new" && !device) {
+      // Deleted elsewhere in the meantime.
+      this._dialog.close();
+      return;
+    }
+    const toast = this._error ? `<p class="toast" role="alert">${escapeHtml(this._error)}</p>` : "";
+    if (this._isTyping(this._sheetEl)) return;
+    const html = this[`_page_${page}`](device);
+    const changed = this._setHtml(this._sheetEl, html + toast);
+    if (changed) this._mountPickers(device);
+    else this._sheetEl.querySelectorAll("ha-entity-picker").forEach((p) => (p.hass = this._hass));
+  }
+
+  _sheetHead(title, sub, backTo) {
+    return `<div class="head">${backTo ? this._iconButton("page", "back", "Zurück", { data: { page: backTo } }) : ""}
+      <div style="flex: 1; min-width: 0"><h1>${escapeHtml(title)}</h1><p>${sub}</p></div>
+      ${this._iconButton("close", "close", "Schließen")}</div>`;
+  }
+
+  _page_main(device) {
+    const status = deviceStatus(device, this._state.auto_mode).text;
+    const ran = Math.floor((device.runtime_today_s || 0) / 60);
+    const sub = `${status[0].toUpperCase()}${status.slice(1)}, heute ${ran ? minutesText(ran) : "noch nicht gelaufen"}`;
+    const mode = device.boost_until ? null : device.mode;
+    const showDisabled = !this._compact || this._host._config?.show_disabled;
+    const modes = MODE_LABELS.filter(([m]) => m !== "disabled" || showDisabled);
+    const boost = [...BOOST_CHOICES, ["custom", "Andere"]];
+    const head = `${this._sheetHead(device.name, escapeHtml(sub))}
+      ${this._choices("mode", modes, mode, modes.length === 3 ? "three" : "")}
+      ${device.schedule_active && !device.boost_until ? `<p class="text">Gerade gilt eine Schaltzeit. Deine Auswahl wirkt erst danach, „Jetzt an für“ sofort.</p>` : ""}
+      <p class="name">Jetzt an für</p>
+      ${this._choices("boost", boost, undefined, "three")}
+      ${this._customBoost ? `<div class="field"><label class="label"><span class="name">Stunden</span><span class="help">Höchstens 24</span></label><input class="input" style="width: 110px" type="number" inputmode="decimal" step="any" min="0.1" max="24" value="${Number.isFinite(this._hours) ? this._hours : ""}" data-hours="1" aria-label="Stunden">${this._button("boostcustom", "Start", { cls: "pick", attrs: 'aria-pressed="true" style="width: 90px"' })}</div>` : ""}`;
+    if (this._compact) return head;
+
+    const ids = this._devices.map((d) => d.id);
+    const place = ids.indexOf(device.id);
+    const basis = BASIS_CHOICES.find((b) => b.value === device.threshold_basis) || BASIS_CHOICES[0];
+    const names = (device.info_entities || []).map((id) => this._entityName(id));
+    const more = [
+      ["when", "Einschalten, wenn", basis.name + (device.min_soc_percent ? `, Speicher ab ${Math.round(device.min_soc_percent)} %` : "")],
+      ["runtime", "Mindestlaufzeit", [
+        device.min_runtime_s ? `${minutesText(device.min_runtime_s / 60)} am Tag bis ${device.min_runtime_deadline} Uhr` : "",
+        device.min_on_duration_s ? `${minutesText(device.min_on_duration_s / 60)} am Stück` : "",
+      ].filter(Boolean).join(", ") || "Aus"],
+      ["schedules", "Schaltzeiten", (device.schedules || []).map((s) => `${s.start} bis ${s.end} ${modeLabel(s.action)}`).join(", ") || "Keine"],
+      ["sensors", "Zusatzsensoren", names.join(", ") || "Keine"],
+      ["name", "Name und Schalter", device.entity_id],
+    ];
+    return `${head}
+      ${this._deviceField(device, "power_w", device.threshold_basis === "production" ? "So viel muss die Anlage liefern" : "")}
+      ${this._deviceField(device, "on_delay_s")}
+      ${this._deviceField(device, "off_delay_s")}
+      <div class="field"><div class="label"><span class="name">Vorrang</span><span class="help">Platz ${place + 1} von ${ids.length}</span></div><div class="stepper">
+        ${this._iconButton("move", "up", "Weiter nach vorn", { data: { dir: -1 }, attrs: place === 0 ? "disabled" : "" })}
+        ${this._iconButton("move", "down", "Weiter nach hinten", { data: { dir: 1 }, attrs: place === ids.length - 1 ? "disabled" : "" })}</div></div>
+      <div class="more">${more
+        .map(([page, name, value]) =>
+          this._button("page", `<span class="label"><span class="name">${name}</span><span class="help">${escapeHtml(value)}</span></span>${owIcon("next", 20)}`, { data: { page } })
+        )
+        .join("")}</div>`;
+  }
+
+  _page_when(device) {
+    const options = BASIS_CHOICES.map((b) => {
+      const on = device.threshold_basis === b.value;
+      const missing = b.needs && !this._state[b.needs];
+      return this._button(
+        "basis",
+        `<span class="label"><span class="name">${b.name}</span><span class="help">${missing ? "Dafür fehlt noch der passende Sensor in den Integrationseinstellungen." : b.help}</span></span><span class="tick">${owIcon("check")}</span>`,
+        { cls: "option", data: { value: b.value }, attrs: `role="radio" aria-checked="${on}" ${missing && !on ? "disabled" : ""}` }
+      );
+    });
+    const socHelp = this._state.has_storage_soc_entity ? "" : "Dafür fehlt noch der Ladestand-Sensor in den Integrationseinstellungen.";
+    return `${this._sheetHead("Einschalten, wenn", escapeHtml(device.name), "main")}
+      <div class="options" role="radiogroup" aria-label="Einschalten, wenn">${options.join("")}</div>
+      ${this._deviceField(device, "min_soc_percent", socHelp)}
+      ${this._deviceField(device, "hysteresis_w")}`;
+  }
+
+  _page_runtime(device) {
+    return `${this._sheetHead("Mindestlaufzeit", escapeHtml(device.name), "main")}
+      ${this._deviceField(device, "min_runtime_s")}
+      ${device.min_runtime_s ? `<label class="stack"><span class="name">Fertig bis</span><input class="input" type="time" value="${escapeHtml(device.min_runtime_deadline || "18:00")}" data-deadline="1"></label>
+      <p class="text">Reicht die Sonne bis dahin nicht, geht das Gerät rechtzeitig von selbst an, notfalls mit Strom aus dem Netz.</p>` : ""}
+      <div class="line"></div>
+      ${this._deviceField(device, "min_on_duration_s")}`;
+  }
+
+  _page_schedules(device) {
+    const list = (device.schedules || []).map((s, i) =>
+      this._button("schedule", `<span class="label"><span class="name" style="font-size: 20px">${s.start} bis ${s.end} Uhr</span><span class="help">${daysText(s.days)}</span></span><span style="font-weight: 500">${modeLabel(s.action)}</span>${owIcon("next", 20)}`, { cls: "option", data: { index: i } })
+    );
+    return `${this._sheetHead("Schaltzeiten", escapeHtml(device.name), "main")}
+      <p class="text">In diesen Zeiten gilt die feste Aktion statt der eingestellten Betriebsart.${list.length > 1 ? " Überschneiden sich zwei, zählt die untere." : ""}</p>
+      ${list.length ? `<div class="options">${list.join("")}</div>` : '<p class="name">Noch keine Schaltzeit.</p>'}
+      ${this._button("schedule", `${owIcon("plus")}Schaltzeit hinzufügen`, { cls: "big soft", data: { index: -1 } })}`;
+  }
+
+  _page_schedule(device) {
+    const s = this._schedule;
+    return `${this._sheetHead("Schaltzeit", escapeHtml(device.name), "schedules")}
+      <div class="pair"><label class="stack"><span class="name">Von</span><input class="input" type="time" value="${s.start}" data-time="start"></label>
+      <label class="stack"><span class="name">Bis</span><input class="input" type="time" value="${s.end}" data-time="end"></label></div>
+      <p class="name">Tage</p>
+      ${this._choices("day", DAY_SHORT.map((d, i) => [i, d, DAY_LONG[i]]), s.days, "days")}
+      <p class="name">In dieser Zeit ist das Gerät</p>
+      ${this._choices("action", MODE_LABELS, s.action)}
+      ${this._button("scheduledone", "Fertig", { cls: "big go" })}
+      ${this._scheduleIndex >= 0 ? this._button("scheduledelete", "Schaltzeit löschen", { cls: "big del" }) : ""}`;
+  }
+
+  _entityName(entityId) {
+    return this._hass.states[entityId]?.attributes.friendly_name || entityId;
+  }
+
+  _page_sensors(device) {
+    const list = (device.info_entities || []).map((id, i) =>
+      `<div class="option" style="padding-right: 4px"><span class="label"><span class="name">${escapeHtml(this._entityName(id))}</span><span class="help">${escapeHtml(id)}</span></span><span style="font-size: 18px; font-weight: 500; white-space: nowrap">${escapeHtml(this._readingText(id))}</span>${this._iconButton("sensorremove", "close", `${this._entityName(id)} entfernen`, { size: 20, data: { index: i } })}</div>`
+    );
+    return `${this._sheetHead("Zusatzsensoren", escapeHtml(device.name), "main")}
+      <p class="text">Die Werte stehen in der Übersicht beim Gerät. Auf das Schalten haben sie keinen Einfluss.</p>
+      ${list.length ? `<div class="options">${list.join("")}</div>` : ""}
+      <p class="name">Sensor hinzufügen</p><div data-picker="sensor"></div>`;
+  }
+
+  _page_name(device) {
+    return `${this._sheetHead("Name und Schalter", `Geräte-ID <code>${escapeHtml(device.id)}</code>`, "main")}
+      <label class="stack"><span class="name">Name</span><input class="input" type="text" value="${escapeHtml(device.name)}" data-name="1"></label>
+      <div class="stack"><span class="name">Dieser Schalter wird geschaltet</span><div data-picker="switch"></div></div>
+      ${this._button("remove", this._confirmDelete ? "Wirklich löschen?" : "Gerät löschen", { cls: "big del" })}`;
+  }
+
+  _page_new() {
+    const d = this._draft;
+    return `${this._sheetHead("Neues Gerät", "Alles Weitere stellst du danach ein")}
+      <label class="stack"><span class="name">Name</span><input class="input" type="text" value="${escapeHtml(d.name)}" placeholder="z. B. Boiler" data-name="1"></label>
+      <div class="stack"><span class="name">Dieser Schalter wird geschaltet</span><div data-picker="switch"></div></div>
+      ${this._fieldRow("draft", "power_w", DEVICE_FIELDS, d.power_w)}
+      ${this._button("create", "Gerät anlegen", { cls: "big go", attrs: this._draftReady() ? "" : "disabled" })}`;
+  }
+
+  _draftReady() {
+    return !!this._draft.name.trim() && this._draft.entity_id.includes(".") && this._draft.power_w > 0;
+  }
+
+  _mountPickers(device) {
+    this._sheetEl.querySelectorAll("[data-picker]").forEach((slot) => {
+      const forSwitch = slot.dataset.picker === "switch";
+      const domains = forSwitch ? ["switch", "input_boolean", "light", "fan"] : null;
+      const value = !forSwitch ? "" : this._sheet.page === "new" ? this._draft.entity_id : device.entity_id;
+      const picked = (entityId) => this._picked(forSwitch, entityId);
+      if (customElements.get("ha-entity-picker")) {
+        const picker = document.createElement("ha-entity-picker");
+        picker.hass = this._hass;
+        picker.value = value;
+        if (domains) picker.includeDomains = domains;
+        picker.allowCustomEntity = true;
+        picker.addEventListener("value-changed", (e) => {
+          e.stopPropagation();
+          picked(e.detail.value || "");
+        });
+        slot.appendChild(picker);
+        return;
+      }
+      const input = document.createElement("input");
+      input.className = "input";
+      input.placeholder = forSwitch ? "switch.beispiel" : "sensor.beispiel";
+      input.value = value;
+      input.setAttribute("list", "ow-entities");
+      input.setAttribute("aria-label", forSwitch ? "Schalter" : "Sensor");
+      input.addEventListener("change", () => picked(input.value.trim()));
+      const list = document.createElement("datalist");
+      list.id = "ow-entities";
+      Object.keys(this._hass.states)
+        .filter((id) => (domains ? domains.includes(id.split(".")[0]) : /^(sensor|number|binary_sensor|climate)\./.test(id)))
+        .forEach((id) => list.appendChild(new Option(id, id)));
+      slot.append(input, list);
+      const page = this._sheet.page;
+      loadEntityPicker().then(() => {
+        if (!customElements.get("ha-entity-picker") || this._sheet?.page !== page || this._isTyping(this._sheetEl)) return;
+        this._sheetEl._html = null;
+        this._updateSheet();
+      });
+    });
+  }
+
+  _picked(forSwitch, entityId) {
+    if (this._sheet?.page === "new") {
+      this._draft.entity_id = entityId;
+      this._refreshCreate();
+    } else if (!entityId.includes(".")) {
+      return;
+    } else if (forSwitch) {
+      if (entityId !== this._device.entity_id) this._change(this._sheet.id, { entity_id: entityId });
+    } else {
+      const list = this._device.info_entities || [];
+      if (list.includes(entityId)) return;
+      // Give the picker's focus up first, so the page may be redrawn.
+      this._root.activeElement?.blur();
+      this._sheetEl._html = null;
+      this._change(this._sheet.id, { info_entities: [...list, entityId] });
+    }
+  }
+
+  _refreshCreate() {
+    const button = this._sheetEl.querySelector('[data-a="create"]');
+    if (button) button.disabled = !this._draftReady();
+  }
+
+  // -- Events ---------------------------------------------------------------
+
+  /** Redrawing between press and release would swallow the click. */
+  _onPress(e) {
+    this._pressedOn = e.target;
+    this._pressedUntil = Date.now() + 1500;
+    const release = () => {
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
+      setTimeout(() => {
+        this._pressedUntil = 0;
+        if (this._updateLater) this.update();
+        this._updateLater = false;
+      }, 30);
+    };
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
+  }
+
+  _onClick(e) {
+    this._pressedUntil = 0;
+    // A tap next to the sheet closes it, dragging out of a field doesn't.
+    if (e.target === this._dialog && this._pressedOn === this._dialog) {
+      this._dialog.close();
+      return;
+    }
+    const button = e.target.closest?.("[data-a]");
+    if (!button || button.disabled) return;
+    // Not every browser moves the focus on a tap. Leaving the field first
+    // saves what was typed there.
+    if (this._root.activeElement !== button) button.focus({ preventScroll: true });
+    this[`_on_${button.dataset.a}`](button.dataset);
+  }
+
+  _onInput(e) {
+    if (e.target.dataset.hours) this._hours = e.target.valueAsNumber;
+    if (!e.target.dataset.name) return;
+    const name = e.target.value;
+    if (this._sheet.page === "new") {
+      this._draft.name = name;
+      this._refreshCreate();
+    } else if (name.trim()) {
+      this._change(this._sheet.id, { name: name.trim() });
+    }
+  }
+
+  _onChange(e) {
+    const { deadline, time } = e.target.dataset;
+    const value = e.target.value;
+    if (deadline && value) this._change(this._sheet.id, { min_runtime_s: this._device.min_runtime_s, min_runtime_deadline: value });
+    if (time) this._schedule[time] = value;
+  }
+
+  _commitNumber(input) {
+    if (this._typing === null) return;
+    const { scope, key } = input.dataset;
+    const field = (scope === "settings" ? SETTING_FIELDS : DEVICE_FIELDS)[key];
+    this._typing = null;
+    const value = input.valueAsNumber;
+    if (Number.isFinite(value)) {
+      this._setNumber(scope, key, Math.round(Math.min(field.max, Math.max(field.min || 0, value)) * (field.factor || 1)));
+    }
+  }
+
+  _numberValue(scope, key) {
+    if (scope === "draft") return this._draft[key];
+    return (scope === "settings" ? this._settings : this._device)[key] || 0;
+  }
+
+  _setNumber(scope, key, value) {
+    if (value === this._numberValue(scope, key)) return;
+    if (scope === "draft") {
+      this._draft[key] = value;
+      this.update();
+      return;
+    }
+    const fields = { [key]: value };
+    // The daily minimum only works together with a time of day.
+    if (key === "min_runtime_s") fields.min_runtime_deadline = value ? this._device.min_runtime_deadline || "18:00" : "";
+    this._change(scope, fields);
+  }
+
+  _on_step({ scope, key, dir }) {
+    const field = (scope === "settings" ? SETTING_FIELDS : DEVICE_FIELDS)[key];
+    this._setNumber(scope, key, steppedValue(field, this._numberValue(scope, key), Number(dir)));
+  }
+
+  _on_type({ scope, key }) {
+    this._typing = `${scope}:${key}`;
+    this.update();
+    const input = this._root.querySelector("[data-number]");
+    input?.focus();
+    input?.select();
+  }
+
+  _on_menu() {
+    this._host._openMenu();
+  }
+
+  _on_tab({ tab }) {
+    this._tab = tab;
+    this.update();
+  }
+
+  _on_auto() {
+    const enabled = !this._state.auto_mode;
+    this._apply((state) => (state.auto_mode = enabled), { type: "optimum_watt/set_auto_mode", enabled });
+  }
+
+  _on_cascade({ value }) {
+    this._change("settings", { cascade_mode: value });
+  }
+
+  _on_design() {
+    this._send({ type: "optimum_watt/set_settings", new_design: false }).then((ok) => ok && this._host._render());
+  }
+
+  _on_open({ id }) {
+    this._openSheet(id);
+  }
+
+  _on_close() {
+    this._dialog.close();
+  }
+
+  _on_page({ page }) {
+    this._openSheet(this._sheet.id, page);
+  }
+
+  _setMode(id, mode) {
+    this._apply((state) => {
+      const device = state.devices.find((d) => d.id === id);
+      Object.assign(device, { mode, boost_until: null, remaining_seconds: null, wait_reason: null });
+      if (!device.schedule_active) device.mode_effective = mode;
+    }, { type: "optimum_watt/update_device", device_id: id, mode });
+  }
+
+  _on_toggle({ id }) {
+    this._setMode(id, this._state.devices.find((d) => d.id === id).active ? "off" : "on");
+  }
+
+  _on_release({ id }) {
+    this._setMode(id, "auto");
+  }
+
+  _on_mode({ value }) {
+    this._setMode(this._sheet.id, value);
+  }
+
+  _on_boost({ value }) {
+    if (value === "custom") {
+      this._customBoost = !this._customBoost;
+      this._hours = 3;
+      this.update();
+      return;
+    }
+    this._boost(Number(value));
+  }
+
+  _on_boostcustom() {
+    const minutes = Math.round(this._hours * 60);
+    if (minutes >= 1 && minutes <= 1440) this._boost(minutes);
+    else this._showError("Bitte eine Zahl zwischen 0,1 und 24 eingeben.");
+  }
+
+  _boost(minutes) {
+    const { id } = this._sheet;
+    this._customBoost = false;
+    this._apply((state) => {
+      const boost_until = new Date(Date.now() + minutes * 60000).toISOString();
+      Object.assign(state.devices.find((d) => d.id === id), { mode: "auto", boost_until, remaining_seconds: null, wait_reason: null });
+    }, { type: "optimum_watt/boost_device", device_id: id, minutes });
+  }
+
+  _on_move({ dir }) {
+    const ids = this._state.devices.map((d) => d.id);
+    const from = ids.indexOf(this._sheet.id);
+    const to = from + Number(dir);
+    if (to < 0 || to >= ids.length) return;
+    [ids[from], ids[to]] = [ids[to], ids[from]];
+    this._apply((state) => state.devices.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)), {
+      type: "optimum_watt/reorder_devices",
+      device_ids: ids,
+    });
+  }
+
+  _on_basis({ value }) {
+    this._change(this._sheet.id, { threshold_basis: value });
+  }
+
+  _on_schedule({ index }) {
+    this._scheduleIndex = Number(index);
+    const existing = this._device.schedules?.[this._scheduleIndex];
+    this._schedule = existing
+      ? { ...existing, days: [...existing.days] }
+      : { id: Math.random().toString(36).slice(2, 10), start: "10:00", end: "14:00", days: [0, 1, 2, 3, 4, 5, 6], action: "on" };
+    this._openSheet(this._sheet.id, "schedule");
+  }
+
+  _on_day({ value }) {
+    const day = Number(value);
+    const { days } = this._schedule;
+    this._schedule.days = days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort((a, b) => a - b);
+    this.update();
+  }
+
+  _on_action({ value }) {
+    this._schedule.action = value;
+    this.update();
+  }
+
+  _on_scheduledone() {
+    const { start, end, days } = this._schedule;
+    if (!days.length || !start || !end || start === end) {
+      this._showError(days.length ? "Von und Bis müssen sich unterscheiden." : "Wähle mindestens einen Tag.");
+      return;
+    }
+    const list = [...(this._device.schedules || [])];
+    if (this._scheduleIndex >= 0) list[this._scheduleIndex] = this._schedule;
+    else list.push(this._schedule);
+    this._change(this._sheet.id, { schedules: list });
+    this._openSheet(this._sheet.id, "schedules");
+  }
+
+  _on_scheduledelete() {
+    this._change(this._sheet.id, { schedules: this._device.schedules.filter((_, i) => i !== this._scheduleIndex) });
+    this._openSheet(this._sheet.id, "schedules");
+  }
+
+  _on_sensorremove({ index }) {
+    this._change(this._sheet.id, { info_entities: this._device.info_entities.filter((_, i) => i !== Number(index)) });
+  }
+
+  _on_remove() {
+    if (!this._confirmDelete) {
+      this._confirmDelete = true;
+      this.update();
+      return;
+    }
+    const { id } = this._sheet;
+    delete this._pending[id];
+    this._dialog.close();
+    this._send({ type: "optimum_watt/remove_device", device_id: id }).then(() => this.update());
+  }
+
+  _on_add() {
+    this._draft = { name: "", entity_id: "", power_w: 1000 };
+    this._openSheet(null, "new");
+  }
+
+  async _on_create() {
+    const { name, entity_id, power_w } = this._draft;
+    const known = new Set(this._state.devices.map((d) => d.id));
+    if (!(await this._send({ type: "optimum_watt/add_device", name: name.trim(), entity_id, power_w }))) return;
+    const created = this._state.devices.find((d) => !known.has(d.id));
+    if (created && this._sheet?.page === "new") this._openSheet(created.id);
+    this.update();
+  }
+}
+
 class OptimumWattCard extends HTMLElement {
   setConfig(config) {
     this._config = config || {};
@@ -246,10 +1384,15 @@ class OptimumWattCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     if (!this._built) {
+      this._modern?.close();
+      this._modern = null;
       this._buildStaticShell();
       this._built = true;
+      if (this._latestState) this._render();
+      else if (designHint()) applyDesign(this, true, this._root, false);
     }
     this._subscribe();
+    this._modern?.update();
     if (this._root) {
       this._root.querySelectorAll("ha-entity-picker").forEach((p) => {
         p.hass = hass;
@@ -268,6 +1411,7 @@ class OptimumWattCard extends HTMLElement {
 
   disconnectedCallback() {
     unsubscribeCard(this);
+    this._modern?.close();
   }
 
   _formOpen() {
@@ -288,6 +1432,7 @@ class OptimumWattCard extends HTMLElement {
 
   _renderError(message) {
     if (!this._els) return;
+    this._modern?.showMessage(message);
     this._els.devices.innerHTML = `<div class="em-empty">${escapeHtml(message)}</div>`;
   }
 
@@ -490,6 +1635,10 @@ class OptimumWattCard extends HTMLElement {
     const style = document.createElement("style");
     style.textContent = `
       ha-card { padding: 16px; }
+      .em-in-panel > ha-card { padding: 0; border: none; background: none; box-shadow: none; }
+      .em-design { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-top: 8px; cursor: pointer; }
+      .em-design input { width: 22px; height: 22px; flex-shrink: 0; accent-color: var(--primary-color); }
+      .em-design small { display: block; color: var(--secondary-text-color); }
       .em-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
       .em-title { font-size: 1.1em; font-weight: 500; }
       .em-logo { display: flex; align-items: center; gap: 10px; }
@@ -630,6 +1779,10 @@ class OptimumWattCard extends HTMLElement {
       <button class="em-add-btn" id="em-add-btn">+ Gerät hinzufügen</button>
       <details class="em-settings" id="em-settings">
         <summary>Einstellungen</summary>
+        <label class="em-design">
+          <input type="checkbox" id="em-settings-design" />
+          <span>Neues Design ausprobieren<small>Gilt für beide Karten. Zurück geht es dort unter „Einstellungen“.</small></span>
+        </label>
         <div class="em-form-row" style="margin-top: 8px;">
           <label>Verzögerungen</label>
           <select id="em-settings-cascade-mode">
@@ -716,6 +1869,8 @@ class OptimumWattCard extends HTMLElement {
     `;
 
     this._root = document.createElement("div");
+    // On its own page the card needs no frame around everything.
+    if (this._openMenu) this._root.className = "em-in-panel";
     this._root.appendChild(style);
     this._root.appendChild(card);
 
@@ -731,6 +1886,7 @@ class OptimumWattCard extends HTMLElement {
       addBtn: card.querySelector("#em-add-btn"),
       alert: card.querySelector("#em-alert"),
       alertText: card.querySelector("#em-alert-text"),
+      settingsDesign: card.querySelector("#em-settings-design"),
       settingsCascadeMode: card.querySelector("#em-settings-cascade-mode"),
       settingsCascadeModeHint: card.querySelector("#em-settings-cascade-mode-hint"),
       settingsStagger: card.querySelector("#em-settings-stagger"),
@@ -750,6 +1906,7 @@ class OptimumWattCard extends HTMLElement {
     this._els.autoIcon.addEventListener("click", () => this._toggleAuto());
     this._els.addBtn.addEventListener("click", () => this._openAdd());
     this._els.settingsSave.addEventListener("click", () => this._saveSettings());
+    this._els.settingsDesign.addEventListener("change", () => this._showNewDesign());
     this._els.settingsCascadeMode.addEventListener("change", () => this._updateCascadeModeHint());
 
     card.querySelector("#em-sched-cancel").addEventListener("click", () => this._closeScheduleEditor());
@@ -760,6 +1917,16 @@ class OptimumWattCard extends HTMLElement {
     this._els.schedModal.addEventListener("click", (e) => {
       if (e.target === this._els.schedModal) this._closeScheduleEditor();
     });
+  }
+
+  async _showNewDesign() {
+    try {
+      this._latestState = await this._callWS({ type: "optimum_watt/set_settings", new_design: true });
+      this._render();
+    } catch (err) {
+      this._els.settingsDesign.checked = false;
+      this._showSettingsFeedback("Fehler beim Speichern", true);
+    }
   }
 
   _showSettingsFeedback(text, isError) {
@@ -816,6 +1983,8 @@ class OptimumWattCard extends HTMLElement {
   _render() {
     const state = this._latestState;
     if (!state) return;
+    rememberDesign(state.new_design);
+    if (applyDesign(this, !!state.new_design, this._root, false)) return;
 
     this._els.surplusValue.textContent = fmtPower(state.surplus_w);
     const extraParts = [];
@@ -845,6 +2014,8 @@ class OptimumWattCard extends HTMLElement {
       ? `Die Regelung reagiert seit ${Math.round(state.evaluate_age_s)} s nicht mehr. ` +
         `Falls das anhält: Optimum Watt in den Integrationseinstellungen neu laden.`
       : "";
+
+    this._els.settingsDesign.checked = false;
 
     // Don't stomp on the field while the user is actively editing it.
     const staggerS = state.cascade_stagger_s || 10;
@@ -1431,6 +2602,10 @@ class OptimumWattControlCard extends HTMLElement {
     this._built = false;
   }
 
+  _applyDesign(modern) {
+    return applyDesign(this, modern, this.querySelector("ha-card"), true);
+  }
+
   getCardSize() {
     return 2 + (this._latestState?.devices?.length ?? 2);
   }
@@ -1438,6 +2613,8 @@ class OptimumWattControlCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     if (!this._built) {
+      this._modern?.close();
+      this._modern = null;
       this.innerHTML = `
         <ha-card>
           <style>
@@ -1473,8 +2650,11 @@ class OptimumWattControlCard extends HTMLElement {
       this._autoBtn.addEventListener("click", () => this._toggleAuto());
       this._titleEl.textContent = this._config.title ?? "Optimum Watt";
       this._built = true;
+      if (this._latestState) this._render();
+      else if (designHint()) this._applyDesign(true);
     }
     this._subscribe();
+    this._modern?.update();
   }
 
   connectedCallback() {
@@ -1483,11 +2663,13 @@ class OptimumWattControlCard extends HTMLElement {
 
   disconnectedCallback() {
     unsubscribeCard(this);
+    this._modern?.close();
   }
 
   _subscribe() {
     subscribeCard(this, () => {
       this._list.innerHTML = '<div class="ow-empty">Keine Optimum-Watt-Instanz gefunden.</div>';
+      this._modern?.showMessage("Keine Optimum-Watt-Instanz gefunden.");
     });
   }
 
@@ -1520,6 +2702,8 @@ class OptimumWattControlCard extends HTMLElement {
   _render() {
     const state = this._latestState;
     if (!state || !this._list) return;
+    rememberDesign(state.new_design);
+    if (this._applyDesign(!!state.new_design)) return;
     const showAuto = this._config.show_auto_switch !== false;
     this._autoBtn.hidden = !showAuto;
     this._autoBtn.textContent = state.auto_mode ? "Automatik an" : "Automatik aus";
@@ -1702,17 +2886,24 @@ class OptimumWattPanel extends HTMLElement {
       const menuIcon = document.createElement("ha-icon");
       menuIcon.setAttribute("icon", "mdi:menu");
       menuBtn.appendChild(menuIcon);
-      menuBtn.addEventListener("click", () => {
+      const openMenu = () => {
         this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
-      });
+      };
+      menuBtn.addEventListener("click", openMenu);
       header.appendChild(menuBtn);
 
       const wrap = document.createElement("div");
-      wrap.style.maxWidth = "680px";
       wrap.style.margin = "0 auto";
-      wrap.style.padding = "24px 16px 16px";
 
       this._card = document.createElement("optimum-watt-card");
+      this._card._openMenu = openMenu;
+      // The new design fills the page and has the menu button in its title.
+      this._card._onDesign = (modern) => {
+        header.style.display = modern ? "none" : "flex";
+        wrap.style.maxWidth = modern ? "none" : "680px";
+        wrap.style.padding = modern ? "0" : "4px 12px 16px";
+      };
+      this._card._onDesign(false);
       this._card.setConfig({});
       wrap.appendChild(this._card);
       this.appendChild(header);
