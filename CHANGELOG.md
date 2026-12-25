@@ -3,14 +3,26 @@
 Die Release-Beschreibung auf GitHub wird automatisch aus dem jeweiligen
 Abschnitt hier erzeugt (siehe `.github/workflows/release.yml`).
 
-## Nächster Build (unveröffentlicht)
+## v0.6.1 – Startfehler behoben, neues Design zum Ausprobieren
 
-- Neu: Neues Design für die Seite und beide Karten, zum Ausprobieren unter „Einstellungen“ → „Neues Design ausprobieren“. Das bisherige bleibt Standard, zurück geht es jederzeit auf demselben Weg.
-- Geändert: Der Rahmen um die Seite in der Seitenleiste ist weg, die Geräte haben dadurch mehr Platz.
-- Behoben: Nach dem Update von v0.4.9 oder älter startete Optimum Watt unter Home Assistant 2026.12 nicht, der Eintrag in der Seitenleiste fehlte. Geräte und Einstellungen sind dabei nicht verloren gegangen.
-- Neu: Im neuen Design lassen sich Geräte durch Ziehen umsortieren, am Handy nach kurzem Gedrückthalten.
-- Geändert: Das neue Design ist kompakter, vor allem am Rechner. Als Karte im Dashboard ist sein Hintergrund durchsichtig.
-- Behoben: Die Mindestlaufzeit steht nur noch beim Gerät, solange sie gilt, also nicht bei Geräten, die von Hand ausgeschaltet sind.
+### Neu
+- Neues Design für die Seite und beide Karten, kompakt und für Handy und
+  Rechner gemacht. Einschalten unter „Einstellungen“ → „Neues Design
+  ausprobieren“. Das bisherige bleibt Standard, zurück geht es jederzeit
+  in den Einstellungen des neuen Designs.
+- Im neuen Design lassen sich Geräte durch Ziehen umsortieren, am Handy
+  nach kurzem Gedrückthalten.
+
+### Geändert
+- Der Rahmen um die Seite in der Seitenleiste ist weg, die Geräte haben
+  dadurch mehr Platz.
+
+### Behoben
+- Nach dem Update von v0.4.9 oder älter startete Optimum Watt unter Home
+  Assistant 2026.12 nicht, der Eintrag in der Seitenleiste fehlte. Geräte
+  und Einstellungen sind dabei nicht verloren gegangen.
+- Die Mindestlaufzeit steht nur noch beim Gerät, solange sie gilt, also
+  nicht bei Geräten, die von Hand ausgeschaltet sind.
 
 ## v0.6.0 – „Jetzt an für“, Störungsmeldung und Grenze für den Speicher
 
