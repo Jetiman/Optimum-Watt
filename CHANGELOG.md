@@ -3,9 +3,13 @@
 Die Release-Beschreibung auf GitHub wird automatisch aus dem jeweiligen
 Abschnitt hier erzeugt (siehe `.github/workflows/release.yml`).
 
-## Nächster Build (unveröffentlicht)
+## v0.6.2 – Geräteliste im neuen Design aufgeräumt
 
-- Geändert: Im neuen Design ist der Knopf „Auto“ in der Geräteliste weg. Zurück auf Automatik geht es mit einem Tipp auf das Gerät.
+### Geändert
+- Im neuen Design ist der Knopf „Auto“ in der Geräteliste weg. Zurück auf
+  Automatik geht es mit einem Tipp auf das Gerät.
+- Die Leistung steht am Handy jetzt auch bei Geräten, die von Hand
+  geschaltet sind.
 
 ## v0.6.1 – Startfehler behoben, neues Design zum Ausprobieren
 
