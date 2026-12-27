@@ -253,7 +253,6 @@ const OW_ICONS = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   check: '<path d="M5 12l5 5 9-10"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
-  undo: '<path d="M9 4L4 9l5 5M4 9h10a5.500 5.500 0 0 1 0 11h-3"/>',
   gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M5.600 18.400L7 17M17 7l1.400-1.400"/>',
   battery: '<rect x="3" y="7" width="16" height="10" rx="2"/><path d="M22 11v2M7 10v4M11 10v4"/>',
@@ -437,8 +436,6 @@ svg { flex: none; display: block; }
 .tile.on .extra { color: var(--lit-soft); }
 .tile.bad .state { color: var(--red); }
 .info .watt { font-size: 14px; font-weight: 500; white-space: nowrap; }
-.info .watt.spare { display: none; }
-.undo { width: 50px; height: 46px; margin-right: 6px; border-radius: 11px; font-weight: 500; font-size: 13px; line-height: 1.2; background: var(--tint); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; flex: none; }
 .time { font-size: 17px; }
 .reading { font-size: 15px; font-weight: 500; white-space: nowrap; }
 .sortable .row { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -507,7 +504,7 @@ dialog::backdrop { background: rgba(10, 16, 22, 0.55); }
   .info > span:first-child { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; align-items: center; }
   .info b, .info .state { grid-column: 1; }
   .info .extra { grid-column: 2; grid-row: 1 / span 2; max-width: 260px; text-align: right; }
-  .info .watt, .info .watt.spare { display: block; min-width: 68px; text-align: right; }
+  .info .watt { display: block; min-width: 68px; text-align: right; }
 }
 /* With a mouse nothing has to be as big as a finger. */
 @media (hover: hover) and (pointer: fine) {
@@ -538,8 +535,6 @@ dialog::backdrop { background: rgba(10, 16, 22, 0.55); }
   .info { padding: 5px 12px; font-size: 13px; }
   .info b { font-size: 15px; }
   .info .watt { font-size: 14px; }
-  .undo { flex-direction: row; gap: 5px; width: auto; height: 32px; padding: 0 10px; margin-right: 8px; border-radius: 9px; font-size: 13px; }
-  .undo svg { width: 16px; height: 16px; }
   .sortable .tile .info { cursor: grab; }
   .add { padding-top: 6px; }
   .note, .help, .text { font-size: 13px; }
@@ -915,7 +910,6 @@ class ModernView {
       <path d="M20 15Q20 30 35 30H46" stroke="var(--live)"/><path d="M78 30H104" stroke="${wire}"/>
       <path d="${on ? "M46 30H78" : "M46 30L74 8"}" stroke="${on || soon ? "var(--live)" : "var(--dead)"}" ${soon ? 'stroke-dasharray="3 8"' : ""}/>
       <circle cx="46" cy="30" r="6" fill="var(--live)"/><circle cx="78" cy="30" r="6" fill="${wire}"/></svg>`;
-    const byHand = !!device.boost_until || device.mode === "on" || device.mode === "off";
     // A schedule outranks the mode, and "Nicht regeln" means hands off: in
     // both cases a tap on the switch explains instead of doing nothing.
     const locked = !device.boost_until && (device.schedule_active || device.mode === "disabled");
@@ -932,7 +926,7 @@ class ModernView {
     }
     const info = `<span><b>${escapeHtml(device.name)}</b><span class="state">${escapeHtml(text)}</span>${
       extra.length && !this._compact ? `<span class="extra">${escapeHtml(extra.join(", "))}</span>` : ""
-    }</span>${watt ? `<span class="watt ${byHand && controls ? "spare" : ""}">${escapeHtml(watt)}</span>` : ""}`;
+    }</span>${watt ? `<span class="watt">${escapeHtml(watt)}</span>` : ""}`;
     const data = { id: device.id };
     return `<div class="row ${last ? "last" : ""}">
       ${controls
@@ -940,7 +934,6 @@ class ModernView {
         : `<span class="lever">${lever}</span>`}
       <div class="tile ${bad ? "bad" : on ? "on" : ""}">
         ${controls ? this._button("open", info, { cls: "info", data }) : `<div class="info">${info}</div>`}
-        ${byHand && controls ? this._button("release", `${owIcon("undo", 20)}Auto`, { cls: "undo", data, attrs: `aria-label="${escapeHtml(device.name)} zurück auf Automatik"` }) : ""}
       </div></div>`;
   }
 
@@ -1454,10 +1447,6 @@ class ModernView {
 
   _on_toggle({ id }) {
     this._setMode(id, this._state.devices.find((d) => d.id === id).active ? "off" : "on");
-  }
-
-  _on_release({ id }) {
-    this._setMode(id, "auto");
   }
 
   _on_mode({ value }) {

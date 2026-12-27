@@ -203,10 +203,9 @@ Seite und beide Karten. Zurück geht es über das Regler-Symbol oben rechts →
 „Neues Design".
 
 - Die Geräte hängen wie in einem Schaltplan untereinander. Ein Tipp auf das
-  Schaltersymbol schaltet ein Gerät von Hand, **Auto** am Gerät gibt es wieder
-  an die Automatik zurück.
+  Schaltersymbol schaltet ein Gerät von Hand.
 - Ein Tipp auf das Gerät öffnet alle seine Einstellungen und „Jetzt an für"
-  (höchstens 24 Stunden).
+  (höchstens 24 Stunden). Dort stellst du es auch wieder auf **Auto**.
 - Die Reihenfolge änderst du durch Ziehen (am Handy erst gedrückt halten).
 - Änderungen werden sofort gespeichert, einen Speichern-Knopf gibt es nicht.
 

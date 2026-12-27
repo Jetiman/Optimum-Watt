@@ -3,6 +3,10 @@
 Die Release-Beschreibung auf GitHub wird automatisch aus dem jeweiligen
 Abschnitt hier erzeugt (siehe `.github/workflows/release.yml`).
 
+## Nächster Build (unveröffentlicht)
+
+- Geändert: Im neuen Design ist der Knopf „Auto“ in der Geräteliste weg. Zurück auf Automatik geht es mit einem Tipp auf das Gerät.
+
 ## v0.6.1 – Startfehler behoben, neues Design zum Ausprobieren
 
 ### Neu
